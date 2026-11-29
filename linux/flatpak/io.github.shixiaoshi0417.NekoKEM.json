@@ -35,8 +35,8 @@
           "only-arches": [
             "x86_64"
           ],
-          "url": "https://github.com/Shixiaoshi0417/NekoKEM/releases/download/v6.0.0/NekoKEM-linux-x86_64.tar.gz",
-          "sha256": "fad6e581deca5cd8ac091bd1a8b8c2b6a76a8c89241cafc32264313e6e332647",
+          "url": "https://github.com/Shixiaoshi0417/NekoKEM/releases/download/v6.1.0/NekoKEM-linux-x86_64.tar.gz",
+          "sha256": "c510a9b978afcf8b9d718ab9091a296adbb34387f87fc09c960fd55da48ee9d8",
           "dest": "cli",
           "x-checker-data": {
             "type": "json",
@@ -50,8 +50,8 @@
           "only-arches": [
             "x86_64"
           ],
-          "url": "https://github.com/Shixiaoshi0417/NekoKEM/releases/download/v6.0.0/NekoKEM-linux-x86_64-GUI.tar.gz",
-          "sha256": "891654409def5b8ec11b5590e3b135d93ac689e4815bb7ce68bd5a868550809d",
+          "url": "https://github.com/Shixiaoshi0417/NekoKEM/releases/download/v6.1.0/NekoKEM-linux-x86_64-GUI.tar.gz",
+          "sha256": "e74b72c34b10835bbedff564ec42340bc8d69af519725e23cd7cb2189048e3fa",
           "dest": "gui",
           "x-checker-data": {
             "type": "json",
@@ -66,8 +66,8 @@
           "only-arches": [
             "aarch64"
           ],
-          "url": "https://github.com/Shixiaoshi0417/NekoKEM/releases/download/v6.0.0/NekoKEM-linux-aarch64.tar.gz",
-          "sha256": "c0d68478c46312ea9467867a5fc5a12de187375453e9c3d8bf9da13f753da834",
+          "url": "https://github.com/Shixiaoshi0417/NekoKEM/releases/download/v6.1.0/NekoKEM-linux-aarch64.tar.gz",
+          "sha256": "4aae75d70254a20bb80f5ee08f2332260f4e8aaf6f70eeb9b36386749f73fe51",
           "dest": "cli",
           "x-checker-data": {
             "type": "json",
@@ -81,8 +81,8 @@
           "only-arches": [
             "aarch64"
           ],
-          "url": "https://github.com/Shixiaoshi0417/NekoKEM/releases/download/v6.0.0/NekoKEM-linux-aarch64-GUI.tar.gz",
-          "sha256": "00c367cdfc820cc3ea7cc279430d5018f765f7c023751eb5cc2e7768b5f84f9b",
+          "url": "https://github.com/Shixiaoshi0417/NekoKEM/releases/download/v6.1.0/NekoKEM-linux-aarch64-GUI.tar.gz",
+          "sha256": "5dfb732c66468049100a66377bc967a19a133b386defb86bf163cf60e379e26d",
           "dest": "gui",
           "x-checker-data": {
             "type": "json",

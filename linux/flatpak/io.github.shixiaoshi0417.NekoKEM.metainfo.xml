@@ -75,6 +75,9 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="6.1.0" date="2026-11-29">
+      <url type="details">https://github.com/Shixiaoshi0417/NekoKEM/releases/tag/v6.1.0</url>
+    </release>
     <release version="6.0.0" date="2026-11-21">
       <url type="details">https://github.com/Shixiaoshi0417/NekoKEM/releases/tag/v6.0.0</url>
     </release>
