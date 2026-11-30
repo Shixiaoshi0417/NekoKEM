@@ -6,7 +6,7 @@
 # release's SHA256SUMS.txt and writes .SRCINFO; edit this file, not those values.
 
 pkgname=nekokem-bin
-pkgver=6.0.0
+pkgver=6.1.0
 pkgrel=1
 pkgdesc='Post-quantum file encryption (X448 + ML-KEM-1024 hybrid), CLI and desktop GUI'
 arch=('x86_64' 'aarch64')
@@ -27,10 +27,10 @@ source_x86_64=("NekoKEM-linux-x86_64-${pkgver}.tar.gz::${_release}/NekoKEM-linux
 source_aarch64=("NekoKEM-linux-aarch64-${pkgver}.tar.gz::${_release}/NekoKEM-linux-aarch64.tar.gz"
                 "NekoKEM-linux-aarch64-GUI-${pkgver}.tar.gz::${_release}/NekoKEM-linux-aarch64-GUI.tar.gz")
 sha256sums=('ad020d9bceb25dbf2cc8688336ccafac6891ad7b422ca499c6c2f349a38f7c7a')
-sha256sums_x86_64=('fad6e581deca5cd8ac091bd1a8b8c2b6a76a8c89241cafc32264313e6e332647'
-                   '891654409def5b8ec11b5590e3b135d93ac689e4815bb7ce68bd5a868550809d')
-sha256sums_aarch64=('c0d68478c46312ea9467867a5fc5a12de187375453e9c3d8bf9da13f753da834'
-                    '00c367cdfc820cc3ea7cc279430d5018f765f7c023751eb5cc2e7768b5f84f9b')
+sha256sums_x86_64=('c510a9b978afcf8b9d718ab9091a296adbb34387f87fc09c960fd55da48ee9d8'
+                   'e74b72c34b10835bbedff564ec42340bc8d69af519725e23cd7cb2189048e3fa')
+sha256sums_aarch64=('4aae75d70254a20bb80f5ee08f2332260f4e8aaf6f70eeb9b36386749f73fe51'
+                    '5dfb732c66468049100a66377bc967a19a133b386defb86bf163cf60e379e26d')
 
 check() {
   cd "NekoKEM-linux-${CARCH}"
