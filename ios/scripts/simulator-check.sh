@@ -73,8 +73,8 @@ for appearance in light dark; do
 done
 xcrun simctl terminate "$udid" "$bundle" || true
 
-# The iPhone Duo open: both size classes regular, so contacts sit in two
-# columns as on an iPad. The simulator starts with the phone open.
+# The iPhone Duo: open, both size classes are regular, so contacts sit in two
+# columns as on an iPad. Each page is captured on both of its displays.
 readonly duo_pages=(files keys contacts contact-detail contact-verify settings)
 find_duo() {
     xcrun simctl list -j | python3 -c '
@@ -111,13 +111,28 @@ if [[ $duo == device$'\t'* ]]; then
     xcrun simctl status_bar "$duo_udid" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
         --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
     xcrun simctl install "$duo_udid" "$app"
+    # The simulator has both displays and asks which one to capture: the
+    # inner (open) one is the wider. "--display=3  LCD-1 (primary-1) 2007x2853"
+    displays=$(xcrun simctl io "$duo_udid" screenshot --type=png "$screens/duo-probe.png" 2>&1 >/dev/null || true)
+    rm -f "$screens/duo-probe.png"
+    duo_displays=$(python3 -c '
+import re, sys
+found = re.findall(r"--display=(\S+)\s.*?(\d+)x(\d+)", sys.argv[1])
+for display, width, height in found:
+    print(display, "inner" if int(width) > 1500 else "outer", sep=":")' "$displays")
+    [[ -n $duo_displays ]] || duo_displays=':inner'
+    printf 'iPhone Duo displays: %s\n' "$(tr '\n' ' ' <<< "$duo_displays")"
     for appearance in light dark; do
         xcrun simctl ui "$duo_udid" appearance "$appearance"
         for page in "${duo_pages[@]}"; do
             xcrun simctl launch --terminate-running-process "$duo_udid" "$bundle" --demo "$page" >/dev/null
             sleep 5
-            xcrun simctl io "$duo_udid" screenshot --type=png "$screens/duo-$appearance-$page.png" >/dev/null
-            test -s "$screens/duo-$appearance-$page.png"
+            for entry in $duo_displays; do
+                display=${entry%%:*} side=${entry#*:}
+                shot="$screens/duo-$side-$appearance-$page.png"
+                xcrun simctl io "$duo_udid" screenshot --type=png ${display:+"--display=$display"} "$shot" >/dev/null
+                test -s "$shot"
+            done
         done
     done
     xcrun simctl terminate "$duo_udid" "$bundle" || true

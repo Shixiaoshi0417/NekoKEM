@@ -38,7 +38,7 @@ NEKOKEM_OPENSSL_PREFIX="$PWD/ios/out/openssl" bash ios/scripts/build-ipa.sh ios/
 
 输出为 `ios/out/NekoKEM-iOS-arm64-unsigned.ipa` 和 `ios-SHA256SUMS.txt`。脚本不使用 Xcode 工程：先以 `staticlib` 构建 bridge 和固定的静态 OpenSSL 4.1.0，再用 `swiftc` 链接，检查可执行文件的平台、架构以及没有动态链接 OpenSSL，最后打包 `Payload/NekoKEM.app`。传入 `simulator` 则构建 ad-hoc 签名的模拟器版 `NekoKEM.app`。
 
-CI 的 `ios` 作业构建 IPA 和模拟器版，并在 iPhone 模拟器上运行 `ios/scripts/simulator-check.sh`：通过 bridge 生成密钥、加密并解密一个文件，确认启动时能读取设置，再为每个页面截取浅色和深色截图，并在 iPhone Duo（展开）和 iPad 模拟器上截取主要页面。作业运行在 `xcode-27` runner 上。Release 的 `build-ios` 作业构建同一个 IPA 并纳入发布资产，发布前检查 IPA 的 `sdk_version` 不低于 27.1。
+CI 的 `ios` 作业构建 IPA 和模拟器版，并在 iPhone 模拟器上运行 `ios/scripts/simulator-check.sh`：通过 bridge 生成密钥、加密并解密一个文件，确认启动时能读取设置，再为每个页面截取浅色和深色截图，并在 iPhone Duo（内屏和外屏）和 iPad 模拟器上截取主要页面。作业运行在 `xcode-27` runner 上。Release 的 `build-ios` 作业构建同一个 IPA 并纳入发布资产，发布前检查 IPA 的 `sdk_version` 不低于 27.1。
 
 ## English
 
@@ -78,4 +78,4 @@ NEKOKEM_OPENSSL_PREFIX="$PWD/ios/out/openssl" bash ios/scripts/build-ipa.sh ios/
 
 The output is `ios/out/NekoKEM-iOS-arm64-unsigned.ipa` with `ios-SHA256SUMS.txt`. No Xcode project is used: the script builds the bridge as a `staticlib` against the pinned static OpenSSL 4.1.0, links it with `swiftc`, checks the executable's platform and architecture and that OpenSSL is not linked dynamically, and packs `Payload/NekoKEM.app`. `simulator` builds an ad-hoc signed `NekoKEM.app` for the simulator instead.
 
-The CI `ios` job builds the IPA and the simulator app, then runs `ios/scripts/simulator-check.sh` on an iPhone simulator: it generates keys, encrypts and decrypts a file through the bridge, checks that a normal start reads the settings, captures every page in light and dark appearance, and captures the main pages on iPhone Duo (open) and iPad simulators. The job runs on the `xcode-27` runner. The Release `build-ios` job builds the same IPA for the release assets, and the release checks that the IPA's `sdk_version` is 27.1 or newer.
+The CI `ios` job builds the IPA and the simulator app, then runs `ios/scripts/simulator-check.sh` on an iPhone simulator: it generates keys, encrypts and decrypts a file through the bridge, checks that a normal start reads the settings, captures every page in light and dark appearance, and captures the main pages on iPhone Duo (both displays) and iPad simulators. The job runs on the `xcode-27` runner. The Release `build-ios` job builds the same IPA for the release assets, and the release checks that the IPA's `sdk_version` is 27.1 or newer.
