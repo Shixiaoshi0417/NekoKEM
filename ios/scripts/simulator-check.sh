@@ -72,6 +72,8 @@ for appearance in light dark; do
     done
 done
 xcrun simctl terminate "$udid" "$bundle" || true
+# One simulator at a time: the iPhone Duo with two displays needs the memory.
+xcrun simctl shutdown "$udid" || true
 
 # The iPhone Duo: open, both size classes are regular, so contacts sit in two
 # columns as on an iPad. Each page is captured on both of its displays.
