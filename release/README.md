@@ -213,7 +213,7 @@ ID or Apple notarization: the build verifies their structure and integrity, whic
 does not authenticate the publisher or guarantee Gatekeeper acceptance. See
 [macOS usage](../macos/README.md) and [filesystem boundaries](../macos/SECURITY-DESIGN.md).
 
-iOS and iPadOS arm64 (`macos-26`, iOS 26 SDK, minimum iOS 16):
+iOS and iPadOS arm64 (`xcode-27`, iOS 27.1 SDK or newer, minimum iOS 16):
 
 - `NekoKEM-iOS-arm64-unsigned.ipa`: `Payload/NekoKEM.app` with `build-metadata.json`,
   built from the macOS app's SwiftUI sources with `swiftc`.

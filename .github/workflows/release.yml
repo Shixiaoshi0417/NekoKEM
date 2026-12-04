@@ -377,7 +377,8 @@ jobs:
 
   build-ios:
     name: Build unsigned iOS IPA
-    runs-on: macos-26
+    # The iOS 27.1 SDK or newer, so the app fills the iPhone Duo's open display.
+    runs-on: xcode-27
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
     timeout-minutes: 90
@@ -390,6 +391,8 @@ jobs:
         with:
           toolchain: 1.99.0
           targets: aarch64-apple-ios
+      - name: Select an Xcode with the iOS 27.1 SDK or newer
+        run: echo "DEVELOPER_DIR=$(bash ios/scripts/select-xcode.sh)" >> "$GITHUB_ENV"
       - name: Check the native architecture and set the OpenSSL prefix
         run: |
           set -Eeuo pipefail
