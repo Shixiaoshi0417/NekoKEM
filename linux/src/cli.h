@@ -52,6 +52,11 @@ int cli_run_hybrid_decrypt(const char *input_path,
 int cli_run_upgrade_key(const char *public_key_path,
                         const char *private_key_path,
                         int legacy_key);
+/* The same paths and legacy rule as cli_run_upgrade_key; asks for the
+ * current password, then the new one twice. */
+int cli_run_change_password(const char *public_key_path,
+                            const char *private_key_path,
+                            int legacy_key);
 int cli_run_export_legacy_public_key(const char *public_key_path,
                                      const char *output_path);
 /* Writes keys/private.key.enc as NKPR v2 (or v1) for NekoKEM 5.2 and earlier. */

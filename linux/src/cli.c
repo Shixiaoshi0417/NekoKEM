@@ -386,6 +386,7 @@ static void print_usage(FILE *output, const char *program)
             "[--save-signer <signer.key>] [--legacy-private-key] "
             "<input_file> <output_file> <private.key|private.key.enc>\n"
             "  %s upgrade-key [[--legacy-private-key] <public.key> <private.key.enc>]\n"
+            "  %s change-password [[--legacy-private-key] <public.key> <private.key.enc>]\n"
             "  %s export-legacy-public-key <public.key> <output.key>\n"
             "  %s export-legacy-private-key <output.enc>\n"
             "  %s fingerprint <public.key>\n"
@@ -395,7 +396,7 @@ static void print_usage(FILE *output, const char *program)
             "keys/private.key.enc or with --legacy-private-key.\n"),
             safe_program, safe_program, safe_program, safe_program,
             safe_program, safe_program, safe_program, safe_program,
-            safe_program, safe_program, safe_program);
+            safe_program, safe_program, safe_program, safe_program);
     fputs(file_message(
         "  --help                 Show this help\n"
         "  --lang LANGUAGE        Override language for this command\n"
@@ -916,6 +917,63 @@ int cli_run_upgrade_key(const char *public_key_path,
     success = 1;
 
 cleanup:
+    password_buffer_cleanup(&password);
+    return success;
+}
+
+/*
+ * Changes the password of the user's own key pair; the keys stay the same.
+ * The legacy rule is the same as for upgrade-key, and the new password is
+ * asked twice. A NekoKEM 4.x key is upgraded with upgrade-key first.
+ */
+int cli_run_change_password(const char *public_key_path,
+                            const char *private_key_path,
+                            int legacy_key)
+{
+    PasswordBuffer password = {0};
+    PasswordBuffer new_password = {0};
+    int accept_legacy = 0;
+    int legacy = 0;
+    int success = 0;
+
+    if (public_key_path == NULL) {
+        public_key_path = PUBLIC_KEY_PATH;
+        private_key_path = PROTECTED_PRIVATE_KEY_PATH;
+    }
+    if (!legacy_key_allowed(private_key_path, legacy_key, &accept_legacy,
+                            &legacy)) {
+        goto cleanup;
+    }
+    if (nekokem_private_key_exists(private_key_path) != 1) {
+        fputs(file_message("Only a protected NKPR private key can change its password\n"),
+              stderr);
+        goto cleanup;
+    }
+    if (nekokem_public_key_can_verify(public_key_path) != 1) {
+        fputs(file_message("Upgrade this key with upgrade-key before changing its password.\n"),
+              stderr);
+        goto cleanup;
+    }
+    if (!read_password_line(file_message("请输入当前私钥密码："), &password) ||
+        nekokem_check_private_key_password_flags(
+            private_key_path, password.data, password.length,
+            accept_legacy ? NEKOKEM_PRIVATE_KEY_LEGACY : 0U) != 1) {
+        goto cleanup;
+    }
+    /* Core opens the key again with the old password before writing. */
+    if (!prompt_new_private_key_password(&new_password) ||
+        nekokem_change_private_key_password(
+            public_key_path, private_key_path, password.data,
+            password.length, new_password.data, new_password.length,
+            accept_legacy ? NEKOKEM_PRIVATE_KEY_LEGACY : 0U) != 1) {
+        goto cleanup;
+    }
+    printf(file_message("Changed the password of %s; the keys are unchanged\n"),
+           file_display_safe_path(private_key_path));
+    success = 1;
+
+cleanup:
+    password_buffer_cleanup(&new_password);
     password_buffer_cleanup(&password);
     return success;
 }
