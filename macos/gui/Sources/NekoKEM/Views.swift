@@ -135,17 +135,18 @@ struct ContentView: View {
 #endif
 // The iPhone and iPad pages are in ios/Sources/Pages.swift.
 
-/// The four key tasks, in the toolbar.
+/// The five key tasks, in the toolbar.
 private struct KeysModePicker: View {
     @ObservedObject var state: AppState
     var body: some View {
-        Picker("", selection: Binding(get: { state.screen == .fingerprint ? 3 : state.keyMode.rawValue }, set: { choice in
-            if choice == 3 { state.switchTo(.fingerprint) } else { state.switchTo(.keygen); state.changeKeyMode(KeyMode(rawValue: choice) ?? .generate) }
+        Picker("", selection: Binding(get: { state.screen == .fingerprint ? 4 : state.keyMode.rawValue }, set: { choice in
+            if choice == 4 { state.switchTo(.fingerprint) } else { state.switchTo(.keygen); state.changeKeyMode(KeyMode(rawValue: choice) ?? .generate) }
         })) {
             Text(state.t("keygen")).tag(0)
-            Text(state.t("upgradeKey")).tag(1)
-            Text(state.t("exportOlder")).tag(2)
-            Text(state.t("fingerprintTab")).tag(3)
+            Text(state.t("changePassword")).tag(1)
+            Text(state.t("upgradeKey")).tag(2)
+            Text(state.t("exportOlder")).tag(3)
+            Text(state.t("fingerprintTab")).tag(4)
         }
         .pickerStyle(.segmented).labelsHidden().disabled(!state.editable)
     }
@@ -407,8 +408,9 @@ private struct KeysPage: View {
                 }
             } else {
                 let upgrade = state.keyMode == .upgrade
-                PathInput(state: state, field: .publicPath, label: state.t(upgrade ? "publicKey" : "publicPath"))
-                PathInput(state: state, field: .privatePath, label: state.t(upgrade ? "privateKey" : "privatePath"))
+                let existing = upgrade || state.keyMode == .password
+                PathInput(state: state, field: .publicPath, label: state.t(existing ? "publicKey" : "publicPath"))
+                PathInput(state: state, field: .privatePath, label: state.t(existing ? "privateKey" : "privatePath"))
                 if state.replaceOffered {
                     Toggle(state.t("replaceKeys"), isOn: $state.replace).disabled(!state.editable)
                     Text(state.t("replaceKeysHint")).font(.callout).foregroundStyle(danger)
@@ -429,8 +431,12 @@ struct OperationFooter: View {
 
     var body: some View {
         if state.passwordRequired {
-            SecretInput(state: state, label: state.t("password"), name: "password", text: $state.password)
-            if state.screen == .keygen && state.keyMode == .generate {
+            let changing = state.screen == .keygen && state.keyMode == .password
+            SecretInput(state: state, label: state.t(changing ? "currentPassword" : "password"), name: "password", text: $state.password)
+            if changing {
+                SecretInput(state: state, label: state.t("newPassword"), name: "newPassword", text: $state.newPassword)
+            }
+            if state.screen == .keygen && (state.keyMode == .generate || changing) {
                 SecretInput(state: state, label: state.t("confirmation"), name: "confirmation", text: $state.confirmation)
             }
             KeychainOptions(state: state)
@@ -450,6 +456,7 @@ struct OperationFooter: View {
         case .contacts: return state.t("saveContact")
         case .keygen:
             if state.keyMode == .upgrade { return state.t("upgradeKey") }
+            if state.keyMode == .password { return state.t("changePassword") }
             if state.keyMode == .export { return state.t(state.exportPrivate ? "exportLegacyPrivate" : "exportLegacy") }
             return state.t(state.replace ? "replaceKeysAction" : "keygen")
         default: return state.t(state.screen.rawValue)

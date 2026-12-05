@@ -79,6 +79,35 @@ class PasswordManagerDialogScreenshots {
         capture("miuix-dark-decrypt-fill")
     }
 
+    @Test
+    fun changePasswordDialogMaterialLight() = changePassword(UiStyle.MATERIAL, dark = false)
+
+    @Test
+    fun changePasswordDialogMaterialDark() = changePassword(UiStyle.MATERIAL, dark = true)
+
+    @Test
+    fun changePasswordDialogMiuixLight() = changePassword(UiStyle.MIUIX, dark = false)
+
+    @Test
+    fun changePasswordDialogMiuixDark() = changePassword(UiStyle.MIUIX, dark = true)
+
+    private fun changePassword(style: UiStyle, dark: Boolean) {
+        show(style, dark) {
+            ChangePasswordDialog(
+                passwordManager = PasswordManagerOptions(
+                    credentialIds = setOf("NekoKEM 0123 4567 89AB CDEF"),
+                    offerSave = true,
+                ),
+                onDismiss = {},
+                onConfirm = { current, password, _ ->
+                    current.fill(0)
+                    password.fill(0)
+                },
+            )
+        }
+        capture("${style.tag}-${if (dark) "dark" else "light"}-change-password")
+    }
+
     private fun checkPassword(style: UiStyle, dark: Boolean) {
         show(style, dark) {
             SinglePasswordDialog(

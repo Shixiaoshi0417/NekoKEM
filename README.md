@@ -474,6 +474,12 @@ NKPR v1、v2 格式的私钥（NekoKEM 5.2 及更早版本生成）不带密钥�
 ./nekokem export-legacy-private-key private-for-5.2.enc
 ```
 
+`change-password` 更改私钥密码，密钥和指纹不变：先输入当前密码，再两次输入新密码，私钥按新密码重写为 NKPR v3。不带参数时作用于 `keys/` 下的本机密钥对，也可以像 `upgrade-key` 一样给出公钥和私钥路径；4.x 密钥需先运行 `upgrade-key`。
+
+```sh
+./nekokem change-password
+```
+
 输出路径不能是本次操作使用的密钥文件：解密时不能写到私钥上，加密时不能写到任一公钥上。公钥读取拒绝符号链接。对已存在的普通文件比较身份，`./keys/../keys/private.key.enc` 这类指向同一文件的别名会被拒绝；此检查不承诺隔离所有路径解析或忽略锁的外部写入。
 
 命令可以使用其他位置的相应 PEM 密钥：

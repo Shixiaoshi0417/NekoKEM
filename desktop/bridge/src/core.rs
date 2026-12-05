@@ -58,6 +58,8 @@ pub enum Kind {
     ExportLegacy,
     // The user's private key in the format NekoKEM 5.2 and earlier read.
     ExportLegacyPrivate,
+    // A new password for an identity key pair; the keys stay the same.
+    ChangePassword,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -78,6 +80,10 @@ pub struct Request {
     pub password: Zeroizing<String>,
     #[serde(default)]
     pub confirmation: Zeroizing<String>,
+    // ChangePassword only: `password` is the current one, this the new one,
+    // and `confirmation` repeats it.
+    #[serde(default)]
+    pub new_password: Zeroizing<String>,
     #[serde(default)]
     pub key_text: Zeroizing<String>,
     #[serde(default)]
@@ -872,6 +878,15 @@ extern "C" {
         length: usize,
         flags: u32,
     ) -> c_int;
+    fn nekokem_change_private_key_password(
+        public: *const c_char,
+        private: *const c_char,
+        password: *const u8,
+        length: usize,
+        new_password: *const u8,
+        new_length: usize,
+        flags: u32,
+    ) -> c_int;
     fn nekokem_export_private_key_legacy(
         private: *const c_char,
         password: *const u8,
@@ -1045,6 +1060,39 @@ fn update_own_key(private: &CStr, public: Option<&CString>, password: &[u8]) -> 
     };
     updated == 1
 }
+// Runs a Core call that rewrites the key pair in place. Files behind the
+// document portal are rewritten in a private folder and copied back over
+// both files under the portal pair lock.
+fn rewrite_pair(
+    request: &Request,
+    public: &CStr,
+    private: &CStr,
+    rewrite: impl Fn(&CStr, &CStr) -> c_int,
+) -> Result<c_int, Failure> {
+    if !on_document_portal(&request.public_path) && !on_document_portal(&request.private_path) {
+        return Ok(rewrite(public, private));
+    }
+    let _lock = lock_portal_pairs()?;
+    let stage = PairStage::new()?;
+    let (staged_public, staged_private) = (
+        PairStage::c_path(&stage.public())?,
+        PairStage::c_path(&stage.private())?,
+    );
+    let (public_file, private_file) = (
+        std::path::Path::new(&request.public_path),
+        std::path::Path::new(&request.private_path),
+    );
+    if copy_new(public_file, &stage.public()).is_err()
+        || copy_new(private_file, &stage.private()).is_err()
+    {
+        return Err(Failure::new("core-error"));
+    }
+    let status = rewrite(&staged_public, &staged_private);
+    if status == 1 && place_pair(&stage, public_file, private_file, true).is_err() {
+        return Err(Failure::new("core-error"));
+    }
+    Ok(status)
+}
 pub fn language() -> String {
     unsafe {
         CStr::from_ptr(desktop_language())
@@ -1168,7 +1216,10 @@ pub fn execute<F: Fn(u64, u64)>(
 ) -> Result<Outcome, Failure> {
     let _guard = CORE_LOCK.lock().map_err(|_| Failure::new("internal"))?;
     backend.consume_offer(&request)?;
-    if request.password.len() > 1024 || request.confirmation.len() > 1024 {
+    if request.password.len() > 1024
+        || request.confirmation.len() > 1024
+        || request.new_password.len() > 1024
+    {
         return Err(Failure::new("password-limit"));
     }
     // Encryption may add one key file (the user's own public key) before the contacts.
@@ -1183,6 +1234,9 @@ pub fn execute<F: Fn(u64, u64)>(
         return Err(Failure::new("invalid-request"));
     }
     if request.replace && request.kind != Kind::Keygen {
+        return Err(Failure::new("invalid-request"));
+    }
+    if !request.new_password.is_empty() && request.kind != Kind::ChangePassword {
         return Err(Failure::new("invalid-request"));
     }
     if request.legacy_confirmed && request.kind != Kind::Upgrade {
@@ -1346,33 +1400,7 @@ pub fn execute<F: Fn(u64, u64)>(
                 if accept { PRIVATE_KEY_LEGACY } else { 0 },
             )
         };
-        let status = if on_document_portal(&request.public_path)
-            || on_document_portal(&request.private_path)
-        {
-            // Upgraded in a private folder and copied back over both files.
-            let _lock = lock_portal_pairs()?;
-            let stage = PairStage::new()?;
-            let (staged_public, staged_private) = (
-                PairStage::c_path(&stage.public())?,
-                PairStage::c_path(&stage.private())?,
-            );
-            let (public_file, private_file) = (
-                std::path::Path::new(&request.public_path),
-                std::path::Path::new(&request.private_path),
-            );
-            if copy_new(public_file, &stage.public()).is_err()
-                || copy_new(private_file, &stage.private()).is_err()
-            {
-                return Err(Failure::new("core-error"));
-            }
-            let status = update(&staged_public, &staged_private);
-            if status == 1 && place_pair(&stage, public_file, private_file, true).is_err() {
-                return Err(Failure::new("core-error"));
-            }
-            status
-        } else {
-            update(&public, &private)
-        };
+        let status = rewrite_pair(&request, &public, &private, update)?;
         if status == -13 {
             backend.offer(Confirmation::Legacy(request.private_path.clone()))?;
             return Err(Failure::new("legacy-unconfirmed"));
@@ -1382,6 +1410,47 @@ pub fn execute<F: Fn(u64, u64)>(
         }
         return Ok(Outcome {
             output: Some(request.public_path.clone()),
+            fingerprint: fingerprint(&public),
+            can_verify: Some(true),
+            ..Outcome::default()
+        });
+    }
+    if request.kind == Kind::ChangePassword {
+        if request.password.is_empty() || request.new_password.is_empty() {
+            return Err(Failure::new("password-empty"));
+        }
+        if request.new_password.as_str() != request.confirmation.as_str() {
+            return Err(Failure::new("password-mismatch"));
+        }
+        let public = path(&request.public_path)?;
+        let private = path(&request.private_path)?;
+        // A 4.x key gains its signing keys through Upgrade first.
+        if !can_verify(&public) {
+            return Err(Failure::new("upgrade-first"));
+        }
+        // Only the saved own key may be NKPR v1/v2, as for exporting it; it
+        // is written as NKPR v3 under the new password.
+        let accept = own_private_key(&private).is_some();
+        let change = |public: &CStr, private: &CStr| unsafe {
+            nekokem_change_private_key_password(
+                public.as_ptr(),
+                private.as_ptr(),
+                request.password.as_ptr(),
+                request.password.len(),
+                request.new_password.as_ptr(),
+                request.new_password.len(),
+                if accept { PRIVATE_KEY_LEGACY } else { 0 },
+            )
+        };
+        let status = rewrite_pair(&request, &public, &private, change)?;
+        if status == -13 {
+            return Err(Failure::new("legacy-private-key"));
+        }
+        if status != 1 {
+            return Err(Failure::new("core-error"));
+        }
+        return Ok(Outcome {
+            output: Some(request.private_path.clone()),
             fingerprint: fingerprint(&public),
             can_verify: Some(true),
             ..Outcome::default()
@@ -1871,6 +1940,7 @@ mod tests {
             private_path: String::new(),
             password: Zeroizing::new(String::new()),
             confirmation: Zeroizing::new(String::new()),
+            new_password: Zeroizing::new(String::new()),
             key_text: Zeroizing::new(String::new()),
             paste: false,
             replace: false,
@@ -2100,6 +2170,61 @@ mod tests {
         assert!(staged.close());
         assert!(staged.path().is_none());
         assert!(staged.close());
+    }
+    #[test]
+    fn change_password_keeps_the_keys_and_needs_the_current_password() {
+        let dir = Directory::new();
+        let backend = Arc::new(Backend::default());
+        let mut r = request(Kind::Keygen);
+        r.public_path = dir.file("public.key");
+        r.private_path = dir.file("private.key.enc");
+        r.password = Zeroizing::new("old password".into());
+        r.confirmation = r.password.clone();
+        run(&backend, r).unwrap();
+        let mut r = request(Kind::Fingerprint);
+        r.key_path = dir.file("public.key");
+        let before = run(&backend, r).unwrap().fingerprint;
+        let change = |current: &str, new: &str, confirmation: &str| {
+            let mut r = request(Kind::ChangePassword);
+            r.public_path = dir.file("public.key");
+            r.private_path = dir.file("private.key.enc");
+            r.password = Zeroizing::new(current.into());
+            r.new_password = Zeroizing::new(new.into());
+            r.confirmation = Zeroizing::new(confirmation.into());
+            r
+        };
+        let code = |r: Request| run(&backend, r).err().unwrap().code;
+        assert_eq!(code(change("", "new", "new")), "password-empty");
+        assert_eq!(code(change("old password", "", "")), "password-empty");
+        assert_eq!(
+            code(change("old password", "new", "other")),
+            "password-mismatch"
+        );
+        assert_eq!(code(change("wrong", "new", "new")), "core-error");
+        let mut r = request(Kind::Upgrade);
+        r.new_password = Zeroizing::new("new".into());
+        assert_eq!(code(r), "invalid-request");
+        let outcome = run(
+            &backend,
+            change("old password", "new password", "new password"),
+        )
+        .unwrap();
+        assert_eq!(outcome.fingerprint, before);
+        assert_eq!(code(change("old password", "x", "x")), "core-error");
+        // The new password opens the key.
+        fs::write(dir.file("plain"), b"change password").unwrap();
+        let mut r = request(Kind::Encrypt);
+        r.input = dir.file("plain");
+        r.output = dir.file("cipher.nkem");
+        r.key_path = dir.file("public.key");
+        run(&backend, r).unwrap();
+        let mut r = request(Kind::Decrypt);
+        r.input = dir.file("cipher.nkem");
+        r.output = dir.file("output");
+        r.key_path = dir.file("private.key.enc");
+        r.password = Zeroizing::new("new password".into());
+        run(&backend, r).unwrap();
+        assert_eq!(fs::read(dir.file("output")).unwrap(), b"change password");
     }
     #[test]
     fn actual_core_roundtrip_fingerprint_wrong_password_paste_and_cancel() {

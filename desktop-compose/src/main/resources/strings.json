@@ -1122,6 +1122,41 @@
    "鍵をアップグレードしました。署名できます",
    "키를 업그레이드했습니다. 이제 서명할 수 있습니다"
   ],
+  "changePassword": [
+   "Change password",
+   "更改密码",
+   "變更密碼",
+   "パスワードを変更",
+   "암호 변경"
+  ],
+  "currentPassword": [
+   "Current password",
+   "当前密码",
+   "目前密碼",
+   "現在のパスワード",
+   "현재 암호"
+  ],
+  "newPassword": [
+   "New password",
+   "新密码",
+   "新密碼",
+   "新しいパスワード",
+   "새 암호"
+  ],
+  "passwordChanged": [
+   "Password changed; the keys are unchanged",
+   "密码已更改，密钥不变",
+   "密碼已變更，金鑰不變",
+   "パスワードを変更しました。鍵は変わりません",
+   "암호를 변경했습니다. 키는 그대로입니다"
+  ],
+  "upgrade-first": [
+   "Upgrade this key before changing its password.",
+   "请先升级此密钥，再更改密码。",
+   "請先升級此金鑰，再變更密碼。",
+   "パスワードを変更する前にこの鍵をアップグレードしてください。",
+   "암호를 변경하기 전에 이 키를 업그레이드하세요."
+  ],
   "legacyExported": [
    "Legacy public key exported",
    "旧版公钥已导出",

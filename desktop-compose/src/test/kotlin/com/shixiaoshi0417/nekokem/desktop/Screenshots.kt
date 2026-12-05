@@ -122,6 +122,22 @@ fun main(args: Array<String>): Unit = runBlocking(Dispatchers.Main) {
         state.submit(); settle()
         check(state.successMessage == "legacyPrivateExported" && File(file("${style.wire}-${theme.name}-private-5.2.nkpr")).length() > 0) { "Private key was not exported: ${state.failure}" }
         shot("keys-export-private-done")
+        // A new password for the user's own key pair, then the old one again for the next style.
+        state.changeKeyMode(KeyMode.Password)
+        check(state.privatePath == file("me.private.key.enc")) { "Password change did not start from the user's own private key" }
+        state.setPath(PathField.PublicPath, file("me.public.key"))
+        state.password.edit { append(password) }
+        state.newPassword.edit { append("a new password") }
+        state.confirmation.edit { append("a new password") }
+        shot("keys-change-password")
+        state.submit(); settle()
+        check(state.successMessage == "passwordChanged") { "Password was not changed: ${state.failure}" }
+        shot("keys-change-password-done")
+        state.password.edit { append("a new password") }
+        state.newPassword.edit { append(password) }
+        state.confirmation.edit { append(password) }
+        state.submit(); settle()
+        check(state.successMessage == "passwordChanged") { "Password was not changed back: ${state.failure}" }
         state.changeKeyMode(KeyMode.Generate)
 
         state.switchTab(View.Contacts); settle()

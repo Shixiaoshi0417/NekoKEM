@@ -184,6 +184,7 @@ data class NekoKEMActions(
     val onUiStyleChange: (UiStyle) -> Unit = {},
     val onThemeColorsChange: (ThemeColorSettings) -> Unit = {},
     val onUpgradeKey: () -> Unit = {},
+    val onChangePassword: () -> Unit = {},
     val onExportLegacyPublicKey: () -> Unit = {},
     /** Asks for the password, then where to save the NKPR v2 copy. */
     val onExportLegacyPrivateKey: () -> Unit = {},
@@ -637,11 +638,21 @@ private fun KeyManagementPage(
             onClick = actions.onGenerate,
             size = ActionSize.MEDIUM,
         )
-        ActionButton(
-            labelResource = R.string.action_check_password,
-            enabled = canRun && state.privateKeyExists,
-            onClick = actions.onCheckPassword,
+        ActionButtonGroup(
+            modifier = Modifier.padding(vertical = 4.dp),
             emphasis = ActionEmphasis.TONAL,
+            actions = listOf(
+                GroupAction(
+                    text = stringResource(R.string.action_check_password),
+                    enabled = canRun && state.privateKeyExists,
+                    onClick = actions.onCheckPassword,
+                ),
+                GroupAction(
+                    text = stringResource(R.string.action_change_password),
+                    enabled = canRun && state.privateKeyExists && state.canSign,
+                    onClick = actions.onChangePassword,
+                ),
+            ),
         )
         if (state.fingerprint != null && state.privateKeyExists && !state.canSign) {
             ActionButton(
