@@ -301,6 +301,7 @@ static const struct { const char *source; const char *translated[5]; } messages[
     {"Temporary key path is too long\n", {"Temporary key path is too long\n", "临时密钥路径过长\n", "暫存金鑰路徑過長\n", "一時鍵のパスが長すぎます\n", "임시 키 경로가 너무 깁니다\n"}},
     {"The X448 private key is degenerate and cannot be used\n", {"The X448 private key is degenerate and cannot be used\n", "X448 私钥已退化，无法使用\n", "X448 私鑰已退化，無法使用\n", "X448 秘密鍵が縮退しているため使用できません\n", "X448 개인 키가 퇴화되어 사용할 수 없습니다\n"}},
     {"The file is signed by an identity that is not trusted: %s\n", {"The file is signed by an identity that is not trusted: %s\n", "文件由不受信任的身份签名：%s\n", "檔案由不受信任的身分簽署：%s\n", "ファイルは信頼されていない ID によって署名されています：%s\n", "파일이 신뢰하지 않는 신원으로 서명되었습니다: %s\n"}},
+    {"The key files changed during this operation; nothing was written\n", {"The key files changed during this operation; nothing was written\n", "操作期间密钥文件已被改动，未写入任何内容\n", "操作期間金鑰檔案已被變更，未寫入任何內容\n", "操作中に鍵ファイルが変更されたため、何も書き込みませんでした\n", "작업 중에 키 파일이 변경되어 아무것도 쓰지 않았습니다\n"}},
     {"The key is not a four-component identity key\n", {"The key is not a four-component identity key\n", "该密钥不是四组件身份密钥\n", "此金鑰不是四元件身分金鑰\n", "この鍵は 4 コンポーネントの ID 鍵ではありません\n", "이 키는 4개 구성 요소 신원 키가 아닙니다\n"}},
     {"The key pair is already in the current format\n", {"The key pair is already in the current format\n", "密钥对已经是最新格式\n", "金鑰對已經是最新格式\n", "鍵ペアはすでに最新の形式です\n", "키 쌍이 이미 최신 형식입니다\n"}},
     {"The original file name cannot be recorded\n", {"The original file name cannot be recorded\n", "无法记录原文件名\n", "無法記錄原始檔名\n", "元のファイル名を記録できません\n", "원래 파일 이름을 기록할 수 없습니다\n"}},

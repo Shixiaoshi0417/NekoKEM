@@ -21,6 +21,12 @@
 #define MAX_PRIVATE_KEY_FILE_SIZE (1024U * 1024U)
 
 static int x448_private_key_is_usable(EVP_PKEY *key);
+static int load_protected_contents(const unsigned char *contents,
+                                   size_t contents_len,
+                                   const unsigned char *password,
+                                   size_t password_len,
+                                   int accept_legacy,
+                                   HybridKeys *keys);
 
 static int bio_remaining_is_whitespace(BIO *input)
 {
@@ -179,13 +185,100 @@ int hybrid_write_public_keys(FILE *output, const HybridKeys *keys,
     return 1;
 }
 
-/* Writes an identity key pair as public PEM and NKPR v3, committed together. */
+/*
+ * The bytes of a key pair as one read-modify-write read them. The rewrite is
+ * published only if both files still hold these bytes once the pair locks
+ * are held, so a pair another process replaced meanwhile is never
+ * overwritten with the keys read before.
+ */
+typedef struct {
+    const char *public_path;
+    const char *private_path;
+    unsigned char *public_bytes;
+    size_t public_len;
+    unsigned char *private_bytes;
+    size_t private_len;
+} PairSnapshot;
+
+static void pair_snapshot_cleanup(PairSnapshot *snapshot)
+{
+    OPENSSL_free(snapshot->public_bytes);
+    secure_free(snapshot->private_bytes, snapshot->private_len);
+    memset(snapshot, 0, sizeof(*snapshot));
+}
+
+/* The private file first: an older-format key is refused before the public
+ * file is read, as when the files are loaded one by one. */
+static int pair_snapshot_read_private(PairSnapshot *snapshot,
+                                      const char *public_path,
+                                      const char *private_path)
+{
+    memset(snapshot, 0, sizeof(*snapshot));
+    snapshot->public_path = public_path;
+    snapshot->private_path = private_path;
+    return file_read_sensitive(private_path, NKPR_MAX_CONTAINER_SIZE,
+                               &snapshot->private_bytes,
+                               &snapshot->private_len);
+}
+
+static int pair_snapshot_read_public(PairSnapshot *snapshot)
+{
+    return file_read_regular(snapshot->public_path, MAX_PUBLIC_KEY_FILE_SIZE,
+                             &snapshot->public_bytes, &snapshot->public_len);
+}
+
+static int pair_snapshot_read(PairSnapshot *snapshot,
+                              const char *public_path,
+                              const char *private_path)
+{
+    if (!pair_snapshot_read_private(snapshot, public_path, private_path) ||
+        !pair_snapshot_read_public(snapshot)) {
+        pair_snapshot_cleanup(snapshot);
+        return 0;
+    }
+    return 1;
+}
+
+static int same_bytes(const unsigned char *bytes, size_t length,
+                      const unsigned char *expected, size_t expected_len)
+{
+    return length == expected_len &&
+           (length == 0U || CRYPTO_memcmp(bytes, expected, length) == 0);
+}
+
+/* AtomicPairCheck: runs with both pair locks held. */
+static int pair_snapshot_unchanged(void *context)
+{
+    const PairSnapshot *snapshot = context;
+    PairSnapshot current;
+    int unchanged;
+
+    if (!pair_snapshot_read(&current, snapshot->public_path,
+                            snapshot->private_path)) {
+        return 0;
+    }
+    unchanged = same_bytes(current.public_bytes, current.public_len,
+                           snapshot->public_bytes, snapshot->public_len) &&
+                same_bytes(current.private_bytes, current.private_len,
+                           snapshot->private_bytes, snapshot->private_len);
+    pair_snapshot_cleanup(&current);
+    if (!unchanged) {
+        fprintf(stderr, file_message("The key files changed during this operation; nothing was written\n"));
+    }
+    return unchanged;
+}
+
+/*
+ * Writes an identity key pair as public PEM and NKPR v3, committed together.
+ * With expected, the existing pair is replaced only if it still matches it.
+ */
 static int write_identity_key_files(const HybridKeys *keys,
                                     const char *public_path,
                                     const char *private_path,
                                     const unsigned char *password,
                                     size_t password_len,
-                                    int replace)
+                                    int replace,
+                                    PairSnapshot *expected)
 {
     AtomicFile public_file = {0};
     AtomicFile private_file = {0};
@@ -218,7 +311,11 @@ static int write_identity_key_files(const HybridKeys *keys,
             (const unsigned char *)private_buffer->data,
             private_buffer->length, password, password_len,
             NKPR_VERSION_COMMITTED) ||
-        !(replace != 0
+        !(expected != NULL
+              ? atomic_file_commit_pair_checked(&public_file, &private_file,
+                                                pair_snapshot_unchanged,
+                                                expected)
+          : replace != 0
               ? atomic_file_commit_pair(&public_file, &private_file)
               : atomic_file_commit_pair_new(&public_file, &private_file))) {
         goto cleanup;
@@ -253,7 +350,7 @@ int hybrid_generate_keypair(const char *public_path,
         goto cleanup;
     }
     success = write_identity_key_files(&keys, public_path, private_path,
-                                       password, password_len, replace);
+                                       password, password_len, replace, NULL);
 
 cleanup:
     hybrid_keys_cleanup(&keys);
@@ -268,12 +365,18 @@ int hybrid_upgrade_to_identity(const char *public_path,
 {
     HybridKeys keys = {0};
     HybridKeys public_keys = {0};
+    PairSnapshot snapshot;
     int success = 0;
     int loaded;
 
-    loaded = hybrid_load_protected_private_keys(private_path, password,
-                                                password_len, accept_legacy,
-                                                &keys);
+    /* Parsed from one read of each file, which the write then expects. */
+    if (!pair_snapshot_read_private(&snapshot, public_path, private_path)) {
+        pair_snapshot_cleanup(&snapshot);
+        return 0;
+    }
+    loaded = load_protected_contents(snapshot.private_bytes,
+                                     snapshot.private_len, password,
+                                     password_len, accept_legacy, &keys);
     if (loaded != 1) {
         success = loaded == HYBRID_LEGACY_KEY_REFUSED ? loaded : 0;
         goto cleanup;
@@ -284,7 +387,9 @@ int hybrid_upgrade_to_identity(const char *public_path,
     }
     /* The public file must belong to this private key: never pair a
      * private key with someone else's public key. */
-    if (!hybrid_load_public_keys(public_path, &public_keys) ||
+    if (!pair_snapshot_read_public(&snapshot) ||
+        !hybrid_parse_public_keys(snapshot.public_bytes, snapshot.public_len,
+                                  &public_keys) ||
         hybrid_keys_have_identity(&public_keys) ||
         EVP_PKEY_eq(public_keys.x448, keys.x448) != 1 ||
         EVP_PKEY_eq(public_keys.mlkem, keys.mlkem) != 1) {
@@ -297,11 +402,12 @@ int hybrid_upgrade_to_identity(const char *public_path,
         goto cleanup;
     }
     success = write_identity_key_files(&keys, public_path, private_path,
-                                       password, password_len, 1);
+                                       password, password_len, 1, &snapshot);
 
 cleanup:
     hybrid_keys_cleanup(&public_keys);
     hybrid_keys_cleanup(&keys);
+    pair_snapshot_cleanup(&snapshot);
     return success;
 }
 
@@ -328,12 +434,18 @@ int hybrid_change_identity_password(const char *public_path,
 {
     HybridKeys keys = {0};
     HybridKeys public_keys = {0};
+    PairSnapshot snapshot;
     int success = 0;
     int loaded;
 
-    loaded = hybrid_load_protected_private_keys(private_path, password,
-                                                password_len, accept_legacy,
-                                                &keys);
+    /* Parsed from one read of each file, which the write then expects. */
+    if (!pair_snapshot_read_private(&snapshot, public_path, private_path)) {
+        pair_snapshot_cleanup(&snapshot);
+        return 0;
+    }
+    loaded = load_protected_contents(snapshot.private_bytes,
+                                     snapshot.private_len, password,
+                                     password_len, accept_legacy, &keys);
     if (loaded != 1) {
         success = loaded == HYBRID_LEGACY_KEY_REFUSED ? loaded : 0;
         goto cleanup;
@@ -343,7 +455,9 @@ int hybrid_change_identity_password(const char *public_path,
         goto cleanup;
     }
     /* The rewritten pair must be this key's own pair, as for an upgrade. */
-    if (!hybrid_load_public_keys(public_path, &public_keys) ||
+    if (!pair_snapshot_read_public(&snapshot) ||
+        !hybrid_parse_public_keys(snapshot.public_bytes, snapshot.public_len,
+                                  &public_keys) ||
         !hybrid_keys_have_identity(&public_keys) ||
         EVP_PKEY_eq(public_keys.x448, keys.x448) != 1 ||
         EVP_PKEY_eq(public_keys.mlkem, keys.mlkem) != 1 ||
@@ -354,11 +468,13 @@ int hybrid_change_identity_password(const char *public_path,
     }
     success = new_password == NULL ||
               write_identity_key_files(&keys, public_path, private_path,
-                                       new_password, new_password_len, 1);
+                                       new_password, new_password_len, 1,
+                                       &snapshot);
 
 cleanup:
     hybrid_keys_cleanup(&public_keys);
     hybrid_keys_cleanup(&keys);
+    pair_snapshot_cleanup(&snapshot);
     return success;
 }
 
@@ -638,20 +754,35 @@ int hybrid_load_protected_private_keys(
     HybridKeys *keys)
 {
     unsigned char *contents = NULL;
-    unsigned char *pem = NULL;
     size_t contents_len = 0U;
+    int success = 0;
+
+    hybrid_keys_reset(keys);
+    if (file_read_sensitive(path, NKPR_MAX_CONTAINER_SIZE,
+                            &contents, &contents_len)) {
+        success = load_protected_contents(contents, contents_len, password,
+                                          password_len, accept_legacy, keys);
+    }
+    secure_free(contents, contents_len);
+    return success;
+}
+
+/* hybrid_load_protected_private_keys() on bytes already read. */
+static int load_protected_contents(const unsigned char *contents,
+                                   size_t contents_len,
+                                   const unsigned char *password,
+                                   size_t password_len,
+                                   int accept_legacy,
+                                   HybridKeys *keys)
+{
+    unsigned char *pem = NULL;
     size_t pem_len = 0U;
     unsigned int version = 0U;
     int success = 0;
 
     hybrid_keys_reset(keys);
-    if (!file_read_sensitive(path, NKPR_MAX_CONTAINER_SIZE,
-                             &contents, &contents_len)) {
-        goto cleanup;
-    }
     if (legacy_key_refused(contents, contents_len, accept_legacy)) {
-        success = HYBRID_LEGACY_KEY_REFUSED;
-        goto cleanup;
+        return HYBRID_LEGACY_KEY_REFUSED;
     }
     if (!protected_private_key_decode_version(contents, contents_len,
                                               password, password_len,
@@ -667,7 +798,6 @@ int hybrid_load_protected_private_keys(
 
 cleanup:
     secure_free(pem, pem_len);
-    secure_free(contents, contents_len);
     return success;
 }
 

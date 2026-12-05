@@ -597,6 +597,40 @@ cleanup:
     return success;
 }
 
+static int check_result(void *context)
+{
+    return *(const int *)context;
+}
+
+/* A checked pair commit publishes nothing when its check fails under the locks. */
+static int checked_pair_commit(void)
+{
+    int results[2] = {0, 1};
+    size_t index;
+
+    CHECK(write_text("checked.pub", "old public\n") &&
+          write_text("checked.enc", "old private\n"));
+    CHECK(chmod("checked.enc", 0600) == 0);
+    for (index = 0U; index < 2U; ++index) {
+        AtomicFile public_file = {0};
+        AtomicFile private_file = {0};
+        int committed;
+
+        CHECK(atomic_file_open(&public_file, "checked.pub", 0644) &&
+              atomic_file_open(&private_file, "checked.enc", 0600));
+        CHECK(fputs("new public\n", public_file.stream) >= 0 &&
+              fputs("new private\n", private_file.stream) >= 0);
+        committed = atomic_file_commit_pair_checked(
+            &public_file, &private_file, check_result, &results[index]);
+        atomic_file_abort(&public_file);
+        atomic_file_abort(&private_file);
+        CHECK(committed == results[index]);
+    }
+    CHECK(write_text("checked-expected.pub", "new public\n") &&
+          files_equal("checked.pub", "checked-expected.pub"));
+    return 1;
+}
+
 /*
  * Changing the password keeps the keys and fingerprint and writes NKPR v3
  * under the new password. A wrong old password, another public key, a
@@ -722,7 +756,8 @@ int main(void)
         "other.enc", "crafted-v2.enc", "crafted-export.enc", "flags.enc",
         "again.enc", "v3-before.enc", "change.pub", "change.enc",
         "change-other.pub", "change-other.enc", "change-v2.enc",
-        "change-v1.enc", "change-v1.pub",
+        "change-v1.enc", "change-v1.pub", "checked.pub", "checked.enc",
+        "checked-expected.pub",
         ".nekokem-pair.lock",
     };
     char directory[] = "/tmp/nekokem-nkpr-v3.XXXXXX";
@@ -734,7 +769,8 @@ int main(void)
         return EXIT_FAILURE;
     }
     success = known_answer_and_commitment() && crafted_two_password_v2() &&
-              identity_key_as_v3() && password_change();
+              identity_key_as_v3() && password_change() &&
+              checked_pair_commit();
     for (index = 0U; index < sizeof(files) / sizeof(files[0]); ++index) {
         (void)remove(files[index]);
     }
