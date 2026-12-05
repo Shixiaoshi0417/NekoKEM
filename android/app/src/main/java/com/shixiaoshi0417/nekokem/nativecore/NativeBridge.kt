@@ -95,6 +95,17 @@ object NativeBridge {
         password: ByteArray,
     ): Int
 
+    /**
+     * Rewrites this device's identity key pair as NKPR v3 protected by
+     * [newPassword]. The keys and fingerprint stay the same.
+     */
+    external fun nativeChangePrivateKeyPassword(
+        publicKeyPath: String,
+        privateKeyPath: String,
+        oldPassword: ByteArray,
+        newPassword: ByteArray,
+    ): Int
+
     /** This device's key as NKPR v2 (v1 for a 4.x key) for NekoKEM 5.2 and earlier. */
     external fun nativeExportPrivateKeyLegacy(
         privateKeyPath: String,
