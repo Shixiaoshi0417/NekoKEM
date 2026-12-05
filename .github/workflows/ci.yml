@@ -828,8 +828,8 @@ jobs:
 
   ios:
     name: iOS unsigned IPA, simulator self-test and screenshots
-    # The same SDK as the macOS app: iOS 26 draws the tab bar in Liquid Glass.
-    runs-on: macos-26
+    # The iOS 27.1 SDK or newer, so the app fills the iPhone Duo's open display.
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -840,6 +840,8 @@ jobs:
         with:
           toolchain: 1.99.0
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - name: Select an Xcode with the iOS 27.1 SDK or newer
+        run: echo "DEVELOPER_DIR=$(bash ios/scripts/select-xcode.sh)" >> "$GITHUB_ENV"
       - name: Identify the Apple compiler and iOS SDKs
         id: compiler
         run: |
@@ -871,7 +873,10 @@ jobs:
         env:
           NEKOKEM_SOURCE_SHA: ${{ github.sha }}
         run: NEKOKEM_OPENSSL_PREFIX="$RUNNER_TEMP/ios-simulator-openssl" bash ios/scripts/build-ipa.sh "$RUNNER_TEMP/ios-simulator" simulator
-      - name: Run the bridge self-test and capture every page on an iPhone simulator
+      - name: Run the bridge self-test and capture every page on iPhone, iPhone Duo and iPad simulators
+        env:
+          # The iPhone Duo screenshots are required here; a local run skips them without the runtime.
+          NEKOKEM_REQUIRE_DUO: '1'
         run: bash ios/scripts/simulator-check.sh "$RUNNER_TEMP/ios-simulator/NekoKEM.app" "$RUNNER_TEMP/ios-screens"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

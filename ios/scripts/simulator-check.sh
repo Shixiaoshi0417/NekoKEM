@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Runs the simulator build of NekoKEM.app on an iPhone simulator: the bridge
 # self-test, a normal start that reads the settings, and one screenshot of
-# every page in light and dark appearance; then the main pages on an iPad,
-# upright in light appearance and turned in dark.
+# every page in light and dark appearance; then the main pages on an iPhone
+# Duo (its outer display) and on an iPad, upright in light appearance and
+# turned in dark. NEKOKEM_REQUIRE_DUO=1 fails instead of skipping the iPhone
+# Duo when no simulator runtime has it, after trying to download one.
 #   simulator-check.sh <NekoKEM.app for the simulator> <screenshot directory>
 set -Eeuo pipefail
 
@@ -20,7 +22,8 @@ readonly pages=(files-empty files encrypt-recipients encrypt-warning files-passw
 device=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 devices = [d for runtime, items in json.load(sys.stdin)["devices"].items()
-           if "iOS" in runtime for d in items if d["name"].startswith("iPhone")]
+           if "iOS" in runtime for d in items
+           if d["name"].startswith("iPhone") and "Duo" not in d["name"]]
 for wanted in ("iPhone 16 Plus", "iPhone 17 Pro Max", "iPhone 16 Pro Max", "iPhone 15 Plus"):
     for d in devices:
         if d["name"] == wanted:
@@ -69,6 +72,75 @@ for appearance in light dark; do
     done
 done
 xcrun simctl terminate "$udid" "$bundle" || true
+# One simulator at a time: the iPhone Duo with two displays needs the memory.
+xcrun simctl shutdown "$udid" || true
+
+# The iPhone Duo, closed: the app fills the outer display.
+readonly duo_pages=(files keys contacts contact-detail contact-verify settings)
+find_duo() {
+    xcrun simctl list -j | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+types = [t for t in data["devicetypes"] if t["name"] == "iPhone Duo"]
+if not types:
+    sys.exit()
+kind = types[0]["identifier"]
+for items in data["devices"].values():
+    for d in items:
+        if d.get("deviceTypeIdentifier") == kind and d.get("isAvailable"):
+            print("device", d["udid"], sep="\t"); sys.exit()
+for runtime in data["runtimes"]:
+    supported = [t["identifier"] for t in runtime.get("supportedDeviceTypes", [])]
+    if runtime.get("isAvailable") and runtime.get("platform", "iOS") == "iOS" and kind in supported:
+        print("runtime", kind, runtime["identifier"], sep="\t"); sys.exit()'
+}
+duo=$(find_duo)
+if [[ -z $duo && ${NEKOKEM_REQUIRE_DUO:-} == 1 ]]; then
+    printf 'No simulator runtime has the iPhone Duo; downloading the iOS platform\n'
+    xcodebuild -downloadPlatform iOS
+    duo=$(find_duo)
+fi
+if [[ $duo == runtime$'\t'* ]]; then
+    IFS=$'\t' read -r _ kind runtime <<< "$duo"
+    duo="device"$'\t'$(xcrun simctl create 'NekoKEM iPhone Duo' "$kind" "$runtime")
+fi
+if [[ $duo == device$'\t'* ]]; then
+    duo_udid=${duo#*$'\t'}
+    printf 'iPhone Duo simulator: %s\n' "$duo_udid"
+    xcrun simctl boot "$duo_udid" 2>/dev/null || true
+    xcrun simctl bootstatus "$duo_udid" -b
+    xcrun simctl status_bar "$duo_udid" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
+        --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+    xcrun simctl install "$duo_udid" "$app"
+    # The simulator starts closed and simctl cannot open it, so only the
+    # outer display is captured; open, the layout is the iPad's (both size
+    # classes regular), which the iPad screenshots show. The simulator has
+    # two displays and asks which one: "--display=1  LCD (primary) 1398x2034".
+    displays=$(xcrun simctl io "$duo_udid" screenshot --type=png "$screens/duo-probe.png" 2>&1 >/dev/null || true)
+    rm -f "$screens/duo-probe.png"
+    outer=$(python3 -c '
+import re, sys
+found = re.findall(r"--display=(\S+)\s.*?(\d+)x(\d+)", sys.argv[1])
+print(min(found, key=lambda d: int(d[1]))[0] if found else "")' "$displays")
+    printf 'iPhone Duo outer display: %s\n' "${outer:-default}"
+    for appearance in light dark; do
+        xcrun simctl ui "$duo_udid" appearance "$appearance"
+        for page in "${duo_pages[@]}"; do
+            xcrun simctl launch --terminate-running-process "$duo_udid" "$bundle" --demo "$page" >/dev/null
+            sleep 5
+            shot="$screens/duo-outer-$appearance-$page.png"
+            xcrun simctl io "$duo_udid" screenshot --type=png ${outer:+"--display=$outer"} "$shot" >/dev/null
+            test -s "$shot"
+        done
+    done
+    xcrun simctl terminate "$duo_udid" "$bundle" || true
+    xcrun simctl shutdown "$duo_udid" || true
+elif [[ ${NEKOKEM_REQUIRE_DUO:-} == 1 ]]; then
+    printf 'No iPhone Duo simulator on this runner\n' >&2
+    exit 1
+else
+    printf 'No iPhone Duo simulator on this runner; iPhone Duo screenshots skipped\n'
+fi
 
 # An iPad: the tabs as a sidebar, pages in a centered column, contacts in two columns.
 readonly ipad_pages=(files keys contacts contact-verify settings)
