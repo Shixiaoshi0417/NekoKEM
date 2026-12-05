@@ -121,10 +121,11 @@ private fun ColumnScope.Page(state: AppState) {
         Destination.Contacts -> { OperationCard(state); ContactList(state) }
         Destination.Files -> FilesPage(state)
         Destination.Keys -> {
-            // Generate, upgrade and export are the key page's modes; the fingerprint is the fourth tab.
-            val selected = if (state.view == View.Fingerprint) 3 else state.keyMode.ordinal
-            kit.Segments(listOf(state.t("keygen"), state.t("upgradeKey"), state.t("exportOlder"), state.t("fingerprintTab")), selected, state.editable) {
-                if (it == 3) state.switchTab(View.Fingerprint) else { state.switchTab(View.Keygen); state.changeKeyMode(KeyMode.entries[it]) }
+            // Generate, change password, upgrade and export are the key page's modes; the fingerprint is the last tab.
+            val fingerprintTab = KeyMode.entries.size
+            val selected = if (state.view == View.Fingerprint) fingerprintTab else state.keyMode.ordinal
+            kit.Segments(listOf(state.t("keygen"), state.t("changePassword"), state.t("upgradeKey"), state.t("exportOlder"), state.t("fingerprintTab")), selected, state.editable) {
+                if (it == fingerprintTab) state.switchTab(View.Fingerprint) else { state.switchTab(View.Keygen); state.changeKeyMode(KeyMode.entries[it]) }
             }
             Spacer(Modifier.height(16.dp))
             OperationCard(state)
@@ -184,8 +185,10 @@ private fun OperationCard(state: AppState) {
             else -> FileFields(state)
         }
         if (state.passwordRequired) {
-            Secret(state, state.password, state.t("password"), "password", masked = true)
-            if (state.view == View.Keygen && state.keyMode == KeyMode.Generate) Secret(state, state.confirmation, state.t("confirmation"), "confirmation", masked = true)
+            val changing = state.view == View.Keygen && state.keyMode == KeyMode.Password
+            Secret(state, state.password, state.t(if (changing) "currentPassword" else "password"), "password", masked = true)
+            if (changing) Secret(state, state.newPassword, state.t("newPassword"), "newPassword", masked = true)
+            if (state.view == View.Keygen && (state.keyMode == KeyMode.Generate || changing)) Secret(state, state.confirmation, state.t("confirmation"), "confirmation", masked = true)
         }
         if (state.busy) ProgressBlock(state)
         UpgradeConfirm(state)
@@ -196,6 +199,7 @@ private fun OperationCard(state: AppState) {
                 state.busy || state.contactBusy -> state.t("working")
                 state.view == View.Contacts -> state.t("saveContact")
                 state.view == View.Keygen && state.keyMode == KeyMode.Upgrade -> state.t("upgradeKey")
+                state.view == View.Keygen && state.keyMode == KeyMode.Password -> state.t("changePassword")
                 state.view == View.Keygen && state.keyMode == KeyMode.Export -> state.t(if (state.exportPrivate) "exportLegacyPrivate" else "exportLegacy")
                 state.view == View.Keygen && state.replace -> state.t("replaceKeysAction")
                 else -> state.t(state.view.key)
@@ -218,8 +222,9 @@ private fun KeyFields(state: AppState) {
         }
     } else {
         val upgrade = state.keyMode == KeyMode.Upgrade
-        PathInput(state, PathField.PublicPath, state.t(if (upgrade) "publicKey" else "publicPath"), "publicPath")
-        PathInput(state, PathField.PrivatePath, state.t(if (upgrade) "privateKey" else "privatePath"), "privatePath")
+        val existing = upgrade || state.keyMode == KeyMode.Password
+        PathInput(state, PathField.PublicPath, state.t(if (existing) "publicKey" else "publicPath"), "publicPath")
+        PathInput(state, PathField.PrivatePath, state.t(if (existing) "privateKey" else "privatePath"), "privatePath")
         if (state.replaceOffered) {
             Spacer(Modifier.height(8.dp))
             CheckRow(state.replace, state.t("replaceKeys"), state.editable) { state.replace = !state.replace }

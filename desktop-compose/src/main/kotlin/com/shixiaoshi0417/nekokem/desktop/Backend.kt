@@ -11,7 +11,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 
 /** The bridge's commands (desktop/bridge/src/lib.rs), typed for Kotlin. */
-enum class Kind(val wire: String) { Keygen("keygen"), Encrypt("encrypt"), Decrypt("decrypt"), Fingerprint("fingerprint"), Upgrade("upgrade"), ExportLegacy("export-legacy"), ExportLegacyPrivate("export-legacy-private") }
+enum class Kind(val wire: String) { Keygen("keygen"), Encrypt("encrypt"), Decrypt("decrypt"), Fingerprint("fingerprint"), Upgrade("upgrade"), ExportLegacy("export-legacy"), ExportLegacyPrivate("export-legacy-private"), ChangePassword("change-password") }
 
 /** One operation. The secret fields are read from the text fields when the request is written. */
 class OperationRequest(
@@ -19,6 +19,8 @@ class OperationRequest(
     val input: String = "", val output: String = "", val keyPath: String = "",
     val publicPath: String = "", val privatePath: String = "",
     val password: CharSequence = "", val confirmation: CharSequence = "", val keyText: CharSequence = "",
+    // ChangePassword only: [password] is the current one, [confirmation] repeats this one.
+    val newPassword: CharSequence = "",
     val paste: Boolean = false, val contacts: List<String> = emptyList(), val keyPaths: List<String> = emptyList(),
     val replace: Boolean = false, val overwrite: Boolean = false,
     val signKeyPath: String = "", val unsigned: Boolean = false, val requireSignature: Boolean = false,
@@ -79,6 +81,7 @@ object Backend {
                     field("input", request.input); field("output", request.output); field("keyPath", request.keyPath)
                     field("publicPath", request.publicPath); field("privatePath", request.privatePath)
                     field("password", request.password); field("confirmation", request.confirmation); field("keyText", request.keyText)
+                    if (request.kind == Kind.ChangePassword) field("newPassword", request.newPassword)
                     field("paste", request.paste)
                     arrayField("contacts") { request.contacts.forEach { value(it) } }
                     arrayField("keyPaths") { request.keyPaths.forEach { value(it) } }
