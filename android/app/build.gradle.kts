@@ -45,7 +45,10 @@ if (minifiedTest && !emulatorTest) {
 
 android {
     namespace = "com.shixiaoshi0417.nekokem"
+    // Compose 1.13 requires the Android 37.1 platform to compile against;
+    // targetSdk and minSdk are unaffected.
     compileSdk = 37
+    compileSdkMinor = 1
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
