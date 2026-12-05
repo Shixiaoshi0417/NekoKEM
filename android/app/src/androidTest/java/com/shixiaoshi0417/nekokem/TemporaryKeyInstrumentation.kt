@@ -72,8 +72,8 @@ class TemporaryKeyInstrumentation : Instrumentation() {
     }
 
     private fun runTemporaryKeyTests(baseContext: Context): String {
-        check(NativeBridge.nativeVersion().startsWith("OpenSSL 4.1.0 ")) {
-            "JNI runtime does not match the pinned OpenSSL 4.1.0"
+        check(NativeBridge.nativeVersion().startsWith("OpenSSL 4.1.1 ")) {
+            "JNI runtime does not match the pinned OpenSSL 4.1.1"
         }
         testBusyStateRestoration()
         testFileInputStateTransitions()

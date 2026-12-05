@@ -1854,8 +1854,8 @@ mod tests {
         assert!(
             unsafe { CStr::from_ptr(version) }
                 .to_bytes()
-                .starts_with(b"OpenSSL 4.1.0 "),
-            "GUI linked runtime does not match pinned OpenSSL 4.1.0"
+                .starts_with(b"OpenSSL 4.1.1 "),
+            "GUI linked runtime does not match pinned OpenSSL 4.1.1"
         );
     }
     fn request(kind: Kind) -> Request {

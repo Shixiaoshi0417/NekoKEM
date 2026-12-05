@@ -68,14 +68,14 @@ jobs:
         id: openssl-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/openssl-4.1.0
-          key: linux-tests-openssl-4.1.0-${{ steps.compiler.outputs.identity }}-${{ hashFiles('.github/workflows/ci.yml') }}
+          path: ${{ runner.temp }}/openssl-4.1.1
+          key: linux-tests-openssl-4.1.1-${{ steps.compiler.outputs.identity }}-${{ hashFiles('.github/workflows/ci.yml') }}
 
-      - name: Build OpenSSL 4.1.0
+      - name: Build OpenSSL 4.1.1
         if: steps.openssl-cache.outputs.cache-hit != 'true'
         env:
-          OPENSSL_VERSION: "4.1.0"
-          OPENSSL_SHA256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
+          OPENSSL_VERSION: "4.1.1"
+          OPENSSL_SHA256: cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
         run: |
           set -Eeuo pipefail
           build_root="$RUNNER_TEMP/openssl-build"
@@ -102,14 +102,14 @@ jobs:
 
       - name: Run complete Linux test suite
         env:
-          CPATH: ${{ runner.temp }}/openssl-4.1.0/include
-          LIBRARY_PATH: ${{ runner.temp }}/openssl-4.1.0/lib
+          CPATH: ${{ runner.temp }}/openssl-4.1.1/include
+          LIBRARY_PATH: ${{ runner.temp }}/openssl-4.1.1/lib
         run: make -C linux test
 
       - name: Verify build-only release mode preserves the Linux binary
         run: |
           set -Eeuo pipefail
-          export NEKOKEM_OPENSSL_PREFIX="$RUNNER_TEMP/openssl-4.1.0"
+          export NEKOKEM_OPENSSL_PREFIX="$RUNNER_TEMP/openssl-4.1.1"
           for mode in 1 0; do
             NEKOKEM_BUILD_TESTS="$mode" bash linux/scripts/build-linux-release.sh \
               x86_64 "$RUNNER_TEMP/release-mode-$mode"
@@ -119,8 +119,8 @@ jobs:
 
       - name: Compare Linux throughput against the PR base
         env:
-          CPATH: ${{ runner.temp }}/openssl-4.1.0/include
-          LIBRARY_PATH: ${{ runner.temp }}/openssl-4.1.0/lib
+          CPATH: ${{ runner.temp }}/openssl-4.1.1/include
+          LIBRARY_PATH: ${{ runner.temp }}/openssl-4.1.1/lib
         run: |
           set -Eeuo pipefail
           # Both builds use the same runner, pinned OpenSSL and hardened flags.
@@ -159,8 +159,8 @@ jobs:
           AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES: "1"
           AFL_NO_UI: "1"
           AFL_SKIP_CPUFREQ: "1"
-          CPATH: ${{ runner.temp }}/openssl-4.1.0/include
-          LIBRARY_PATH: ${{ runner.temp }}/openssl-4.1.0/lib
+          CPATH: ${{ runner.temp }}/openssl-4.1.1/include
+          LIBRARY_PATH: ${{ runner.temp }}/openssl-4.1.1/lib
         run: |
           set -Eeuo pipefail
           make -C linux fuzz-build \
@@ -240,7 +240,7 @@ jobs:
           path: android/app/src/main/cpp/third_party/openssl/arm64-v8a
           # The script pins the OpenSSL source, NDK and flags.
           key: android-openssl-arm64-v8a-${{ hashFiles('android/scripts/build-openssl-android.sh') }}
-      - name: Build OpenSSL 4.1.0 for Android arm64
+      - name: Build OpenSSL 4.1.1 for Android arm64
         if: steps.android-openssl-cache.outputs.cache-hit != 'true'
         working-directory: android
         env:
@@ -523,8 +523,8 @@ jobs:
         id: openssl-cache
         with:
           path: ${{ runner.temp }}/windows-openssl
-          key: windows-ucrt64-openssl-4.1.0-${{ steps.compiler.outputs.version }}-${{ hashFiles('windows/scripts/build-windows-cli.sh') }}
-          restore-keys: windows-ucrt64-openssl-4.1.0-${{ steps.compiler.outputs.version }}-
+          key: windows-ucrt64-openssl-4.1.1-${{ steps.compiler.outputs.version }}-${{ hashFiles('windows/scripts/build-windows-cli.sh') }}
+          restore-keys: windows-ucrt64-openssl-4.1.1-${{ steps.compiler.outputs.version }}-
       - name: Build native x64 EXE with pinned OpenSSL and verify PE mitigations
         shell: msys2 {0}
         run: |
@@ -704,7 +704,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/macos-openssl
-          key: macos-arm64-openssl-4.1.0-${{ steps.compiler.outputs.identity }}-${{ hashFiles('macos/scripts/build-openssl.sh') }}
+          key: macos-arm64-openssl-4.1.1-${{ steps.compiler.outputs.identity }}-${{ hashFiles('macos/scripts/build-openssl.sh') }}
       - name: Build and test native arm64 CLI with ASan and UBSan
         run: bash macos/scripts/build-macos-cli.sh "$RUNNER_TEMP/macos-cli"
       - name: Verify build-only mode preserves the release binary and package
@@ -770,7 +770,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/macos-openssl
-          key: macos26-arm64-openssl-4.1.0-${{ steps.compiler.outputs.identity }}-${{ hashFiles('macos/scripts/build-openssl.sh') }}
+          key: macos26-arm64-openssl-4.1.1-${{ steps.compiler.outputs.identity }}-${{ hashFiles('macos/scripts/build-openssl.sh') }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: desktop/bridge
@@ -855,7 +855,7 @@ jobs:
           path: |
             ${{ runner.temp }}/ios-openssl
             ${{ runner.temp }}/ios-simulator-openssl
-          key: ios-arm64-openssl-4.1.0-${{ steps.compiler.outputs.identity }}-${{ hashFiles('ios/scripts/build-openssl.sh') }}
+          key: ios-arm64-openssl-4.1.1-${{ steps.compiler.outputs.identity }}-${{ hashFiles('ios/scripts/build-openssl.sh') }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: desktop/bridge
@@ -941,7 +941,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/linux-gui-openssl
-          key: linux-gui-${{ matrix.arch }}-openssl-4.1.0-${{ steps.compiler.outputs.identity }}-${{ hashFiles('desktop/scripts/build-linux-openssl.sh') }}
+          key: linux-gui-${{ matrix.arch }}-openssl-4.1.1-${{ steps.compiler.outputs.identity }}-${{ hashFiles('desktop/scripts/build-linux-openssl.sh') }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: desktop/bridge
@@ -1198,8 +1198,8 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/windows-openssl
-          key: windows-ucrt64-openssl-4.1.0-${{ steps.compiler.outputs.version }}-${{ hashFiles('windows/scripts/build-windows-cli.sh') }}
-          restore-keys: windows-ucrt64-openssl-4.1.0-${{ steps.compiler.outputs.version }}-
+          key: windows-ucrt64-openssl-4.1.1-${{ steps.compiler.outputs.version }}-${{ hashFiles('windows/scripts/build-windows-cli.sh') }}
+          restore-keys: windows-ucrt64-openssl-4.1.1-${{ steps.compiler.outputs.version }}-
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: desktop/bridge
