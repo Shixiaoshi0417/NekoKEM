@@ -312,6 +312,20 @@ int hybrid_rewrite_identity_keys(const char *public_path,
                                  int rewrite,
                                  int accept_legacy)
 {
+    return hybrid_change_identity_password(
+        public_path, private_path, password, password_len,
+        rewrite != 0 ? password : NULL, rewrite != 0 ? password_len : 0U,
+        accept_legacy);
+}
+
+int hybrid_change_identity_password(const char *public_path,
+                                    const char *private_path,
+                                    const unsigned char *password,
+                                    size_t password_len,
+                                    const unsigned char *new_password,
+                                    size_t new_password_len,
+                                    int accept_legacy)
+{
     HybridKeys keys = {0};
     HybridKeys public_keys = {0};
     int success = 0;
@@ -324,9 +338,12 @@ int hybrid_rewrite_identity_keys(const char *public_path,
         success = loaded == HYBRID_LEGACY_KEY_REFUSED ? loaded : 0;
         goto cleanup;
     }
+    if (!hybrid_keys_have_identity(&keys)) {
+        fprintf(stderr, file_message("Upgrade this key to an identity key first\n"));
+        goto cleanup;
+    }
     /* The rewritten pair must be this key's own pair, as for an upgrade. */
-    if (!hybrid_keys_have_identity(&keys) ||
-        !hybrid_load_public_keys(public_path, &public_keys) ||
+    if (!hybrid_load_public_keys(public_path, &public_keys) ||
         !hybrid_keys_have_identity(&public_keys) ||
         EVP_PKEY_eq(public_keys.x448, keys.x448) != 1 ||
         EVP_PKEY_eq(public_keys.mlkem, keys.mlkem) != 1 ||
@@ -335,9 +352,9 @@ int hybrid_rewrite_identity_keys(const char *public_path,
         fprintf(stderr, file_message("The public key does not belong to this private key\n"));
         goto cleanup;
     }
-    success = rewrite == 0 ||
+    success = new_password == NULL ||
               write_identity_key_files(&keys, public_path, private_path,
-                                       password, password_len, 1);
+                                       new_password, new_password_len, 1);
 
 cleanup:
     hybrid_keys_cleanup(&public_keys);
