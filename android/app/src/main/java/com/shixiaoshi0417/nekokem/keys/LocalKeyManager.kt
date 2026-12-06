@@ -56,6 +56,9 @@ data class SignatureReport(
 
 data class VerifiedDecryptionResult(val code: Int, val signature: SignatureReport?)
 
+/** [signature] describes the input; [signed] whether the new file is signed. */
+data class ReencryptionResult(val code: Int, val signature: SignatureReport?, val signed: Boolean = false)
+
 class LocalKeyManager internal constructor(
     context: Context,
     private val keyGeneration: KeyGeneration,
@@ -507,6 +510,88 @@ class LocalKeyManager internal constructor(
         }
     } catch (_: Exception) {
         VerifiedDecryptionResult(RESULT_STORAGE_ERROR, null)
+    } finally {
+        password.fill(0)
+    }
+
+    /**
+     * Encrypts an existing container again for what the user ticked, as
+     * [encryptFileForSelection] does, after Core opened it with this device's
+     * own key under the same signature policy as [decryptFileVerified]. The
+     * new file is signed with the same key unless [unsigned]; the decrypted
+     * data only exists in [workDirectory] during the call. Takes ownership of
+     * [password].
+     */
+    fun reencryptFileForSelection(
+        input: File,
+        output: File,
+        includeOwn: Boolean,
+        keys: List<TemporaryPublicKey>,
+        password: ByteArray,
+        progress: NativeProgressCallback,
+        workDirectory: File,
+        trustedKeys: List<File> = emptyList(),
+        requireSignature: Boolean = false,
+        unsigned: Boolean = false,
+        recordName: Boolean = true,
+    ): ReencryptionResult = try {
+        val own = if (includeOwn) publicKeyFingerprint(publicKey) else null
+        val recipients = (if (includeOwn) listOf(publicKey.absolutePath) else emptyList()) +
+            keys.map { it.file.absolutePath }
+        val fingerprints = listOfNotNull(own) + keys.map { it.fingerprint }
+        val canSign = publicKey.isFile && NativeBridge.nativePublicKeyCanVerify(publicKey.absolutePath)
+        when {
+            password.isEmpty() || recipients.isEmpty() ||
+                recipients.size > NativeBridge.MAX_RECIPIENTS ||
+                trustedKeys.size >= NativeBridge.MAX_TRUSTED_SIGNERS ->
+                ReencryptionResult(NativeBridge.RESULT_INVALID_ARGUMENT, null)
+            includeOwn && own == null -> ReencryptionResult(RESULT_STORAGE_ERROR, null)
+            fingerprints.toSet().size != recipients.size ->
+                ReencryptionResult(NativeBridge.RESULT_INVALID_ARGUMENT, null)
+            keys.any { publicKeyFingerprint(it.file) != it.fingerprint } ->
+                ReencryptionResult(RESULT_FINGERPRINT_MISMATCH, null)
+            // A 4.x key cannot sign; the user upgrades it or turns signing off.
+            !unsigned && !canSign -> ReencryptionResult(RESULT_SIGNING_KEY_LEGACY, null)
+            else -> {
+                val trusted = (if (canSign) listOf(publicKey) else emptyList()) + trustedKeys
+                val report = IntArray(4)
+                val signer = arrayOfNulls<String>(1)
+                val code = NativeBridge.nativeReencryptFileWithProgress(
+                    input.absolutePath,
+                    output.absolutePath,
+                    recipients.toTypedArray(),
+                    privateKey.absolutePath,
+                    password,
+                    trusted.map { it.absolutePath }.toTypedArray(),
+                    requireSignature,
+                    unsigned,
+                    !recordName,
+                    workDirectory.absolutePath,
+                    report,
+                    signer,
+                    progress,
+                )
+                if (code != NativeBridge.RESULT_SUCCESS) {
+                    ReencryptionResult(signatureCode(code), null)
+                } else {
+                    updateOwnKeyFormat(password)
+                    val index = report[2]
+                    ReencryptionResult(
+                        code,
+                        SignatureReport(
+                            format = report[0],
+                            status = report[1],
+                            signerFingerprint = signer[0],
+                            signedBySelf = canSign && index == 0,
+                            trustedContact = if (index < 0 || (canSign && index == 0)) -1 else index - if (canSign) 1 else 0,
+                        ),
+                        signed = report[3] == 5,
+                    )
+                }
+            }
+        }
+    } catch (_: Exception) {
+        ReencryptionResult(RESULT_STORAGE_ERROR, null)
     } finally {
         password.fill(0)
     }

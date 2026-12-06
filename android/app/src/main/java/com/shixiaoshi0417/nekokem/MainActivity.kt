@@ -47,6 +47,7 @@ import com.shixiaoshi0417.nekokem.files.DecryptFolderStore
 import com.shixiaoshi0417.nekokem.files.SaveDocumentRequest
 import com.shixiaoshi0417.nekokem.files.encryptedDocumentRequest
 import com.shixiaoshi0417.nekokem.files.encryptedPrivateKeyExportRequest
+import com.shixiaoshi0417.nekokem.files.reencryptedDocumentRequest
 import com.shixiaoshi0417.nekokem.files.publicKeyExportRequest
 import com.shixiaoshi0417.nekokem.files.legacyPublicKeyExportRequest
 import com.shixiaoshi0417.nekokem.files.legacyPrivateKeyExportRequest
@@ -202,6 +203,8 @@ private data class RecipientPick(
     val contactIds: List<String> = emptyList(),
     val extras: List<TemporaryPublicKey> = emptyList(),
     val open: Boolean = true,
+    /** Picked for re-encrypting an encrypted file instead of encrypting. */
+    val reencrypt: Boolean = false,
 )
 
 private enum class PasswordPrompt {
@@ -211,6 +214,7 @@ private enum class PasswordPrompt {
     SELECT_TEMPORARY_PRIVATE_KEY,
     DECRYPT_FILE,
     SIGN_ENCRYPTION,
+    REENCRYPT_FILE,
     UPGRADE_KEY,
     EXPORT_LEGACY_PRIVATE_KEY,
 }
@@ -314,6 +318,8 @@ private fun NekoKEMRoute(
         mutableStateOf<TemporaryPublicKey?>(null)
     }
     var preparedEncryption by remember { mutableStateOf<PreparedEncryption?>(null) }
+    // Encrypt and Re-encrypt save their prepared file the same way.
+    var preparedEncryptionOperation by remember { mutableIntStateOf(R.string.operation_encrypt_file) }
     var preparedKeyExport by remember { mutableStateOf<PreparedKeyExport?>(null) }
     var encryptionPreparationProgress by remember {
         mutableStateOf<OperationProgressSnapshot?>(null)
@@ -624,7 +630,9 @@ private fun NekoKEMRoute(
         // be idle, and refreshing can wait on the key lock for a while.
         when (code) {
             NativeBridge.RESULT_SUCCESS -> clearFileSelection(
-                if (operationResource == R.string.operation_encrypt_file) {
+                if (operationResource == R.string.operation_encrypt_file ||
+                    operationResource == R.string.operation_reencrypt_file
+                ) {
                     InputSelectionEvent.ENCRYPTION_SUCCEEDED
                 } else {
                     InputSelectionEvent.DECRYPTION_SUCCEEDED
@@ -983,17 +991,18 @@ private fun NekoKEMRoute(
         when (action) {
             PendingOutputAction.ENCRYPT_FILE -> {
                 val prepared = preparedEncryption
+                val operation = preparedEncryptionOperation
                 preparedEncryption = null
                 if (prepared == null) {
                     encryptionPreparationProgress = null
                     reportFailure(
-                        R.string.operation_encrypt_file,
+                        operation,
                         LocalKeyManager.RESULT_STORAGE_ERROR,
                     )
                 } else {
                     val initial = encryptionPreparationProgress
                     encryptionPreparationProgress = null
-                    val tracker = beginProgress(R.string.operation_encrypt_file)
+                    val tracker = beginProgress(operation)
                     scope.launch {
                         val result = try {
                             pageWork {
@@ -1011,7 +1020,7 @@ private fun NekoKEMRoute(
                         }
                         val combined = combineProgress(initial, tracker.snapshot())
                         reportFileResult(
-                            R.string.operation_encrypt_file,
+                            operation,
                             result,
                             combined,
                             destinationName,
@@ -1136,6 +1145,7 @@ private fun NekoKEMRoute(
                 ) {
                     outcome.prepared.signed = signingPassword != null
                     preparedEncryption = outcome.prepared
+                    preparedEncryptionOperation = R.string.operation_encrypt_file
                     encryptionPreparationProgress = finalProgress
                     pendingOutputAction = PendingOutputAction.ENCRYPT_FILE
                     createOutputLauncher.launch(
@@ -1173,6 +1183,90 @@ private fun NekoKEMRoute(
             } finally {
                 signingPassword?.fill(0)
                 // Snapshots not handed to the workflow (which deletes its own) are deleted here.
+                val leftover = recipients
+                if (leftover.isNotEmpty()) pageWork { leftover.forEach { fileWorkflow.discardTemporaryPublicKey(it) } }
+                endProgress(tracker)
+            }
+        }
+    }
+
+    /**
+     * Opens the selected encrypted file with this device's own key and
+     * encrypts it again for the ticked recipients, signed unless signing is
+     * off. Saved like an encryption. Takes ownership of [password].
+     */
+    fun prepareReencryption(source: SelectedDocument, password: ByteArray) {
+        val pick = recipientPick
+        recipientPick = null
+        if (pick == null) {
+            password.fill(0)
+            return
+        }
+        val tracker = beginProgress(R.string.operation_reencrypt_file)
+        val requireSignature = signatureSettings.requireSignature
+        val unsigned = signatureSettings.unsignedEncryption
+        val recordName = signatureSettings.recordOriginalName
+        scope.launch {
+            var recipients = pick.extras
+            try {
+                if (pick.contactIds.isNotEmpty()) {
+                    val staged = pageWork { publicKeyContacts.stageRecipients(pick.contactIds) }
+                    if (staged.code != NativeBridge.RESULT_SUCCESS || staged.keys.isEmpty()) {
+                        reportRecipientFailure(staged.code, staged.failedId)
+                        return@launch
+                    }
+                    recipients = pick.extras + staged.keys
+                }
+                val chosen = recipients
+                recipients = emptyList()
+                val outcome = pageWork {
+                    // Saved identity contacts are the trusted signers, as for Decrypt.
+                    val signers = try {
+                        publicKeyContacts.stageSigners()
+                    } catch (_: Exception) {
+                        null
+                    }
+                    fileWorkflow.prepareReencryption(
+                        source.uri,
+                        password.copyOf(),
+                        tracker,
+                        pick.own,
+                        chosen,
+                        signers?.keys.orEmpty(),
+                        requireSignature,
+                        unsigned,
+                        recordName,
+                    )
+                }
+                val finalProgress = tracker.snapshot()
+                if (outcome.code == NativeBridge.RESULT_SUCCESS && outcome.prepared != null) {
+                    preparedEncryption = outcome.prepared
+                    preparedEncryptionOperation = R.string.operation_reencrypt_file
+                    encryptionPreparationProgress = finalProgress
+                    pendingOutputAction = PendingOutputAction.ENCRYPT_FILE
+                    createOutputLauncher.launch(
+                        reencryptedDocumentRequest(
+                            source.displayName,
+                            context.getString(R.string.default_selected_filename),
+                        ),
+                    )
+                } else {
+                    pageWork { fileWorkflow.discardPreparedEncryption(outcome.prepared) }
+                    reportFileResult(
+                        R.string.operation_reencrypt_file,
+                        outcome.code,
+                        finalProgress,
+                        source.displayName,
+                    )
+                }
+            } catch (_: Exception) {
+                val abandoned = preparedEncryption
+                preparedEncryption = null
+                encryptionPreparationProgress = null
+                pageWork { fileWorkflow.discardPreparedEncryption(abandoned) }
+                reportFailure(R.string.operation_reencrypt_file, LocalKeyManager.RESULT_STORAGE_ERROR)
+            } finally {
+                password.fill(0)
                 val leftover = recipients
                 if (leftover.isNotEmpty()) pageWork { leftover.forEach { fileWorkflow.discardTemporaryPublicKey(it) } }
                 endProgress(tracker)
@@ -1348,6 +1442,7 @@ private fun NekoKEMRoute(
                 R.string.select_temporary_private_key_password_title
             PasswordPrompt.DECRYPT_FILE -> R.string.decrypt_password_title
             PasswordPrompt.SIGN_ENCRYPTION -> R.string.sign_password_title
+            PasswordPrompt.REENCRYPT_FILE -> R.string.reencrypt_password_title
             PasswordPrompt.UPGRADE_KEY -> R.string.upgrade_password_title
             PasswordPrompt.EXPORT_LEGACY_PRIVATE_KEY -> R.string.export_legacy_private_password_title
         }
@@ -1359,6 +1454,7 @@ private fun NekoKEMRoute(
                 R.string.select_temporary_private_key_password_message
             PasswordPrompt.DECRYPT_FILE -> R.string.decrypt_password_message
             PasswordPrompt.SIGN_ENCRYPTION -> R.string.sign_password_message
+            PasswordPrompt.REENCRYPT_FILE -> R.string.reencrypt_password_message
             PasswordPrompt.UPGRADE_KEY -> R.string.upgrade_password_message
             PasswordPrompt.EXPORT_LEGACY_PRIVATE_KEY -> R.string.export_legacy_private_password_message
         }
@@ -1402,7 +1498,9 @@ private fun NekoKEMRoute(
                     val abandoned = pendingTemporaryPrivateKey
                     pendingTemporaryPrivateKey = null
                     scope.launch { pageWork { fileWorkflow.discardPendingTemporaryPrivateKey(abandoned) } }
-                } else if (prompt == PasswordPrompt.SIGN_ENCRYPTION) {
+                } else if (prompt == PasswordPrompt.SIGN_ENCRYPTION ||
+                    prompt == PasswordPrompt.REENCRYPT_FILE
+                ) {
                     cancelRecipientPick()
                 }
                 passwordPrompt = null
@@ -1535,6 +1633,17 @@ private fun NekoKEMRoute(
                         }
                     }
 
+                    PasswordPrompt.REENCRYPT_FILE -> {
+                        val source = selectedDocument
+                        if (source == null) {
+                            password.fill(0)
+                            cancelRecipientPick()
+                            reportFailureReason(R.string.operation_reencrypt_file, R.string.error_select_file_first)
+                        } else {
+                            prepareReencryption(source, password)
+                        }
+                    }
+
                     PasswordPrompt.UPGRADE_KEY -> runKeyOperation(
                         operationResource = R.string.operation_upgrade_key,
                         sensitiveInput = password,
@@ -1604,8 +1713,13 @@ private fun NekoKEMRoute(
                     when {
                         source == null -> {
                             cancelRecipientPick()
-                            reportFailureReason(R.string.operation_encrypt_file, R.string.error_select_file_first)
+                            reportFailureReason(
+                                if (pick.reencrypt) R.string.operation_reencrypt_file else R.string.operation_encrypt_file,
+                                R.string.error_select_file_first,
+                            )
                         }
+                        // Opening the file always needs this device's private key.
+                        pick.reencrypt -> passwordPrompt = PasswordPrompt.REENCRYPT_FILE
                         signatureSettings.unsignedEncryption -> prepareEncryption(source, null)
                         else -> passwordPrompt = PasswordPrompt.SIGN_ENCRYPTION
                     }
@@ -2344,6 +2458,33 @@ private fun NekoKEMRoute(
                     }
                 }
             },
+            onReencrypt = {
+                when {
+                    selectedDocument == null -> reportFailureReason(
+                        R.string.operation_reencrypt_file,
+                        R.string.error_select_file_first,
+                    )
+                    // Re-encryption opens the file with this device's own key only.
+                    temporaryPrivateKey != null -> reportFailureReason(
+                        R.string.operation_reencrypt_file,
+                        R.string.error_reencrypt_own_key_only,
+                    )
+                    !keyState.privateKeyExists -> reportFailureReason(
+                        R.string.operation_reencrypt_file,
+                        R.string.error_private_key_not_found,
+                    )
+                    !signatureSettings.unsignedEncryption && !keyState.canSign -> reportFailure(
+                        R.string.operation_reencrypt_file,
+                        LocalKeyManager.RESULT_SIGNING_KEY_LEGACY,
+                    )
+                    else -> {
+                        cancelRecipientPick()
+                        val preset = selectedContactIds.filter { id -> contactsState.contacts.any { it.id == id && !it.archived } }
+                        selectedContactIds = emptyList()
+                        recipientPick = RecipientPick(contactIds = preset, reencrypt = true)
+                    }
+                }
+            },
             onDecrypt = {
                 when {
                     selectedDocument == null -> reportFailureReason(
@@ -2520,6 +2661,7 @@ private fun resultReason(
             R.string.operation_import_private_key ->
                 R.string.error_reason_authentication
             R.string.operation_encrypt_file -> R.string.error_reason_encrypt
+            R.string.operation_reencrypt_file -> R.string.error_reason_reencrypt
             R.string.operation_decrypt_file -> R.string.error_reason_decrypt
             R.string.operation_import_public_key ->
                 R.string.error_reason_public_key

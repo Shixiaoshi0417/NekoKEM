@@ -534,6 +534,7 @@ private fun LazyListScope.filesPage(state: NekoKEMUiState, actions: NekoKEMActio
             onFirst = actions.onEncrypt,
             onSecond = actions.onDecrypt,
         )
+        Action(R.string.action_reencrypt, canRun && state.selectedFileName != null, actions.onReencrypt)
         if (state.signatureSettings.unsignedEncryption) {
             BasicComponent(
                 title = stringResource(R.string.unsigned_warning),

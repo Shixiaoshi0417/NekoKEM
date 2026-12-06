@@ -74,6 +74,7 @@
     <string name="action_clear_selection">選択を解除</string>
     <string name="action_encrypt">暗号化</string>
     <string name="action_decrypt">復号</string>
+    <string name="action_reencrypt">再暗号化</string>
     <string name="action_generate">生成</string>
     <string name="action_delete">削除</string>
     <string name="action_replace">置き換え</string>
@@ -127,6 +128,8 @@
     <string name="error_reason_authentication">パスワードが正しくないか、暗号化された秘密鍵の認証に失敗しました。</string>
     <string name="error_reason_encrypt">入力ファイルまたは公開鍵を読み取れないか、暗号化に失敗しました。</string>
     <string name="error_reason_decrypt">パスワードまたは秘密鍵が正しくない、NKEM ファイルが無効、または認証に失敗しました。</string>
+    <string name="error_reason_reencrypt">パスワードまたは秘密鍵が正しくないか、このデバイス向けに暗号化されたファイルではないか、再暗号化できませんでした。</string>
+    <string name="error_reencrypt_own_key_only">再暗号化にはこのデバイスの秘密鍵を使います。先に既定の秘密鍵に戻してください。</string>
     <string name="error_reason_public_key">選択した公開鍵が無効か、対応していません。</string>
     <string name="error_reason_key_generation">鍵ペアを生成できないか、安全に保存できませんでした。</string>
     <string name="error_reason_export">選択した鍵を検証またはエクスポートできませんでした。</string>
@@ -152,6 +155,7 @@
     <string name="operation_delete_keypair">鍵ペアを削除</string>
     <string name="operation_encrypt_file">ファイルを暗号化</string>
     <string name="operation_decrypt_file">ファイルを復号</string>
+    <string name="operation_reencrypt_file">ファイルを再暗号化</string>
     <string name="operation_select_temporary_public_key">一時的な公開鍵を選択</string>
     <string name="operation_select_temporary_private_key">一時的な秘密鍵を選択</string>
     <string name="default_selected_filename">選択したファイル</string>
@@ -222,6 +226,8 @@
     <string name="settings_secure_screen_title">スクリーンショットと画面録画を禁止</string>
     <string name="sign_password_title">ファイルに署名</string>
     <string name="sign_password_message">秘密鍵のパスワードを入力してください。ファイルはあなたの ID 鍵で署名され、受信者はあなたからのものだと確認できます。</string>
+    <string name="reencrypt_password_title">ファイルを再暗号化</string>
+    <string name="reencrypt_password_message">秘密鍵のパスワードを入力してください。</string>
     <string name="completion_format">形式</string>
     <string name="completion_format_value">NKEM v%1$d</string>
     <string name="completion_signature">署名</string>

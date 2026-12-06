@@ -81,6 +81,7 @@
     <string name="action_clear_selection">清除选择</string>
     <string name="action_encrypt">加密</string>
     <string name="action_decrypt">解密</string>
+    <string name="action_reencrypt">重新加密</string>
     <string name="action_generate">生成</string>
     <string name="action_delete">删除</string>
     <string name="action_replace">替换</string>
@@ -142,6 +143,8 @@
     <string name="error_reason_authentication">密码错误，或加密私钥认证失败。</string>
     <string name="error_reason_encrypt">无法读取输入文件或公钥，或者加密失败。</string>
     <string name="error_reason_decrypt">密码或私钥错误、NKEM 文件无效，或者认证失败。</string>
+    <string name="error_reason_reencrypt">密码或私钥错误、文件不是加密给本机的，或者无法重新加密。</string>
+    <string name="error_reencrypt_own_key_only">重新加密使用本机私钥，请先恢复默认私钥。</string>
     <string name="error_reason_public_key">所选公钥无效或不受支持。</string>
     <string name="error_reason_key_generation">无法生成密钥对或安全保存密钥。</string>
     <string name="error_reason_export">无法验证或导出所选密钥。</string>
@@ -168,6 +171,7 @@
     <string name="operation_delete_keypair">删除密钥对</string>
     <string name="operation_encrypt_file">加密文件</string>
     <string name="operation_decrypt_file">解密文件</string>
+    <string name="operation_reencrypt_file">重新加密文件</string>
     <string name="operation_select_temporary_public_key">选择临时公钥</string>
     <string name="operation_select_temporary_private_key">选择临时私钥</string>
 
@@ -236,6 +240,8 @@
     <string name="settings_secure_screen_title">禁止截屏和录屏</string>
     <string name="sign_password_title">签名文件</string>
     <string name="sign_password_message">请输入私钥密码。文件将用你的身份密钥签名，接收方可确认文件来自你。</string>
+    <string name="reencrypt_password_title">重新加密文件</string>
+    <string name="reencrypt_password_message">请输入私钥密码。</string>
     <string name="completion_format">格式</string>
     <string name="completion_format_value">NKEM v%1$d</string>
     <string name="completion_signature">签名</string>

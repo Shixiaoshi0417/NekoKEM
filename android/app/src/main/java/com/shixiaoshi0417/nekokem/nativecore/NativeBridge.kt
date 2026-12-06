@@ -222,4 +222,28 @@ object NativeBridge {
         originalName: Array<ByteArray?>,
         callback: NativeProgressCallback,
     ): Int
+
+    /**
+     * Encrypts an existing container again for [publicKeyPaths] with this
+     * device's own key at [privateKeyPath]: Core decrypts and verifies it as
+     * a decryption would, then writes it with a new file key, signed unless
+     * [unsignedOutput]. The decrypted data only exists in [workDirectory]
+     * during the call. [report] receives {input format, input signature
+     * status, trusted index, output format}; [signer] the input's v5 signer.
+     */
+    external fun nativeReencryptFileWithProgress(
+        inputPath: String,
+        outputPath: String,
+        publicKeyPaths: Array<String>,
+        privateKeyPath: String,
+        password: ByteArray,
+        trustedPaths: Array<String>,
+        requireSignature: Boolean,
+        unsignedOutput: Boolean,
+        dropName: Boolean,
+        workDirectory: String,
+        report: IntArray,
+        signer: Array<String?>,
+        callback: NativeProgressCallback,
+    ): Int
 }
