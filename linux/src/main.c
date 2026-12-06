@@ -9,7 +9,8 @@
 #define NEKOKEM_CLI_VERSION "6.1.0"
 
 /*
- * Options come right after "encrypt hybrid" or "decrypt hybrid". The first
+ * Options come right after "encrypt hybrid", "decrypt hybrid" or
+ * "reencrypt hybrid". The first
  * argument that is not one of them starts the paths, so a path such as
  * "--lang" or "--" is still a path, as in NekoKEM 4.x.
  */
@@ -109,6 +110,62 @@ usage:
     return EXIT_FAILURE;
 }
 
+static int run_reencrypt(int count, char **args, const char *program)
+{
+    CliReencryptOptions options = {NULL, 0U, 0, 0, 0, 0, 0};
+    const char *private_key = NULL;
+    const char **trusted;
+    int index;
+    int result = EXIT_FAILURE;
+
+    trusted = calloc(count > 0 ? (size_t)count : 1U, sizeof(*trusted));
+    if (trusted == NULL) {
+        return EXIT_FAILURE;
+    }
+    for (index = 0; index < count; ++index) {
+        if (strcmp(args[index], "--key") == 0) {
+            if (!option_value(count, args, &index, &private_key)) {
+                goto usage;
+            }
+        } else if (strcmp(args[index], "--trust") == 0) {
+            if (!option_value(count, args, &index,
+                              &trusted[options.trusted_count])) {
+                goto usage;
+            }
+            ++options.trusted_count;
+        } else if (strcmp(args[index], "--require-signature") == 0) {
+            options.require_signature = 1;
+        } else if (strcmp(args[index], "--require-trusted") == 0) {
+            options.require_trusted = 1;
+        } else if (strcmp(args[index], "--legacy-private-key") == 0) {
+            options.legacy_private_key = 1;
+        } else if (strcmp(args[index], "--unsigned") == 0) {
+            options.unsigned_output = 1;
+        } else if (strcmp(args[index], "--drop-name") == 0) {
+            options.drop_name = 1;
+        } else {
+            break;
+        }
+    }
+    if (count - index < 3) {
+        goto usage;
+    }
+    options.trusted_paths = trusted;
+    result = cli_run_hybrid_reencrypt(args[index], args[index + 1],
+                                      (const char *const *)(args + index + 2),
+                                      (size_t)(count - index - 2),
+                                      private_key, &options)
+                 ? EXIT_SUCCESS
+                 : EXIT_FAILURE;
+    free(trusted);
+    return result;
+
+usage:
+    free(trusted);
+    cli_print_usage(program);
+    return EXIT_FAILURE;
+}
+
 #ifdef _WIN32
 int cli_main(int argc, char **argv)
 #else
@@ -158,6 +215,10 @@ int main(int argc, char **argv)
     if (argc >= 3 && strcmp(argv[1], "decrypt") == 0 &&
         strcmp(argv[2], "hybrid") == 0) {
         return run_decrypt(argc - 3, argv + 3, argv[0]);
+    }
+    if (argc >= 3 && strcmp(argv[1], "reencrypt") == 0 &&
+        strcmp(argv[2], "hybrid") == 0) {
+        return run_reencrypt(argc - 3, argv + 3, argv[0]);
     }
     if (argc == 2 && strcmp(argv[1], "upgrade-key") == 0) {
         return cli_run_upgrade_key(NULL, NULL, 0) ? EXIT_SUCCESS : EXIT_FAILURE;
