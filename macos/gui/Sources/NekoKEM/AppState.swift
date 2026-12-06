@@ -208,7 +208,7 @@ final class AppState: ObservableObject {
     /// The private key whose password the visible password field asks for.
     var keychainKeyPath: String {
         if screen == .keygen { return privatePath }
-        return fileAction == .encrypt ? signKeyPath : decryptKey
+        return fileAction == .encrypt || fileAction == .reencrypt ? signKeyPath : decryptKey
     }
     /// A new key has no saved password to fill in.
     var keychainFillOffered: Bool { askingPassword || (screen == .keygen && (keyMode == .upgrade || (keyMode == .export && exportPrivate))) }
@@ -661,12 +661,21 @@ final class AppState: ObservableObject {
     func restoreDefaultKey() { if !locked { otherPrivateKey = "" } }
     func encrypt() { begin(.encrypt) }
     func decrypt() { begin(.decrypt) }
+    /// Opens the chosen encrypted file with the user's own key and encrypts it for other recipients.
+    func reencrypt() { begin(.reencrypt) }
 
     private func begin(_ action: Kind) {
         if locked || !loaded || screen != .files { return }
         discardStaged(); resetFeedback(); closeRecipientsNow(); password = ""
         if input.isEmpty { failure = invalid("invalid-path", "input"); return }
-        if action == .encrypt {
+        if action == .reencrypt {
+            // The file is opened, and signed, with the user's own private key only.
+            if !otherPrivateKey.isEmpty { failure = invalid("reencrypt-own-key", "otherPrivateKey"); return }
+            if signKeyPath.isEmpty { failure = invalid("sign-key-missing", "signKeyPath"); return }
+            fileAction = action
+            choosingRecipients = true
+            Task { await refreshContacts() }
+        } else if action == .encrypt {
             // Signing is never skipped silently: it needs the user's own private key.
             if !unsigned && signKeyPath.isEmpty { failure = invalid("sign-key-missing", "signKeyPath"); return }
             fileAction = action
@@ -691,7 +700,8 @@ final class AppState: ObservableObject {
         if failure != nil { return }
         if !unverifiedChosen.isEmpty && !unverifiedWarned { unverifiedWarned = true; return }
         choosingRecipients = false
-        if signing { askingPassword = true } else { runFile() }
+        // Re-encryption always opens the file with the private key.
+        if signing || fileAction == .reencrypt { askingPassword = true } else { runFile() }
     }
 
     func confirmPassword() {
@@ -706,7 +716,8 @@ final class AppState: ObservableObject {
 
     private func runFile() {
         guard let action = fileAction else { return }
-        let encrypting = action == .encrypt
+        let reencrypting = action == .reencrypt
+        let encrypting = action == .encrypt || reencrypting
         let sign = encrypting && !unsigned
         let chosen = encrypting ? selectedContacts : []
         let own = encrypting && ownSelected
@@ -716,16 +727,16 @@ final class AppState: ObservableObject {
         var request = OperationRequest(id: jobId, kind: action)
         request.input = source
         request.keyPath = encrypting ? (own ? ownPublicKey : "") : decryptKey
-        request.password = sign || !encrypting ? password : ""
+        request.password = sign || !encrypting || reencrypting ? password : ""
         request.contacts = chosen.map(\.id)
         request.keyPaths = others
-        request.signKeyPath = sign ? signKeyPath : ""
+        request.signKeyPath = sign || reencrypting ? signKeyPath : ""
         request.unsigned = encrypting && unsigned
-        request.requireSignature = !encrypting && requireSignature
+        request.requireSignature = (!encrypting || reencrypting) && requireSignature
         request.omitName = sign && !recordName
         request.stage = true
         let remember = saveToKeychain && !request.password.isEmpty
-        let passwordKey = sign ? signKeyPath : decryptKey
+        let passwordKey = sign || reencrypting ? signKeyPath : decryptKey
         closeRecipientsNow()
         busy = true; cancelling = false
         // The native layer keeps its own copy until it finishes; the field is cleared now.
@@ -781,7 +792,9 @@ final class AppState: ObservableObject {
         // "..nkem" would leave "." and "...nkem" "..", which are no file names.
         if plain == "." || plain == ".." || plain.trimmingCharacters(in: .whitespaces).isEmpty { plain = "file" }
         // A signed file restores the name it recorded, even after a rename.
-        let suggested = item.kind == .encrypt ? name + ".nkem"
+        // A re-encrypted file keeps its name.
+        let suggested = item.kind == .reencrypt ? (name.hasSuffix(".nkem") ? name : name + ".nkem")
+            : item.kind == .encrypt ? name + ".nkem"
             : item.outcome.originalName ?? (plain != name ? plain : "decrypted-" + name)
         // The decrypt folder takes the file under a free name; when it cannot be
         // written, the staged file stays and the save panel asks.
@@ -814,7 +827,11 @@ final class AppState: ObservableObject {
             outcome.output = destination
             result = outcome
             recipients = item.contacts; ownRecipient = item.own; otherRecipients = item.others
-            successMessage = item.kind != .encrypt ? "success" : (item.outcome.format == 5 ? "encryptedSigned" : "encryptedUnsigned")
+            switch item.kind {
+            case .reencrypt: successMessage = item.outcome.format == 5 ? "reencryptedSigned" : "reencryptedUnsigned"
+            case .encrypt: successMessage = item.outcome.format == 5 ? "encryptedSigned" : "encryptedUnsigned"
+            default: successMessage = "success"
+            }
         } catch {
             let message = code(error)
             failure = message

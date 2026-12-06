@@ -329,6 +329,8 @@ private struct FilesPage: View {
                 Button { state.decrypt() } label: { Text(state.t("decryptAction")).frame(maxWidth: .infinity) }
                     .controlSize(.large).disabled(!state.editable || !chosen)
             }
+            Button { state.reencrypt() } label: { Text(state.t("reencryptAction")).frame(maxWidth: .infinity) }
+                .controlSize(.large).disabled(!state.editable || !chosen)
             if state.unsigned { Text(state.t("unsignedWarning")).font(.callout).foregroundStyle(danger) }
         }
         Text(state.t("decryptKeyTitle")).font(.headline).padding(.top, 8)
@@ -477,7 +479,7 @@ private struct FormFeedback: View {
             }
         }
         if let result = state.result {
-            Notice(title: state.t(state.successMessage), warn: state.successMessage == "encryptedUnsigned") {
+            Notice(title: state.t(state.successMessage), warn: ["encryptedUnsigned", "reencryptedUnsigned"].contains(state.successMessage)) {
                 if let output = result.output {
                     Detail(text: shown(output))
                     #if os(iOS)
@@ -788,7 +790,7 @@ private struct RecipientSheet: View {
                 Spacer()
                 Button(state.t("cancel"), role: .cancel) { state.closeRecipients() }.keyboardShortcut(.cancelAction)
                 if warned { Button(state.t("encryptAnyway"), role: .destructive) { state.confirmRecipients() }.disabled(!state.editable) }
-                else { Button(state.t("encryptAction")) { state.confirmRecipients() }.primaryAction().keyboardShortcut(.defaultAction).disabled(!state.editable || state.recipientCount == 0) }
+                else { Button(state.t(state.fileAction == .reencrypt ? "reencryptAction" : "encryptAction")) { state.confirmRecipients() }.primaryAction().keyboardShortcut(.defaultAction).disabled(!state.editable || state.recipientCount == 0) }
             }
         }
         .padding(20)
@@ -801,7 +803,7 @@ private struct PasswordSheet: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        let encrypting = state.fileAction == .encrypt
+        let action = state.fileAction == .encrypt ? "encryptAction" : state.fileAction == .reencrypt ? "reencryptAction" : "decryptAction"
         VStack(alignment: .leading, spacing: 12) {
             Text(state.t("password")).font(.headline)
             SecureField("", text: $state.password).textFieldStyle(.roundedBorder).accessibilityLabel(state.t("password"))
@@ -810,7 +812,7 @@ private struct PasswordSheet: View {
             HStack {
                 Spacer()
                 Button(state.t("cancel"), role: .cancel) { state.cancelPassword() }.keyboardShortcut(.cancelAction)
-                Button(state.t(encrypting ? "encryptAction" : "decryptAction")) { state.confirmPassword() }.primaryAction().keyboardShortcut(.defaultAction).disabled(!state.editable)
+                Button(state.t(action)) { state.confirmPassword() }.primaryAction().keyboardShortcut(.defaultAction).disabled(!state.editable)
             }
         }
         .padding(20)
