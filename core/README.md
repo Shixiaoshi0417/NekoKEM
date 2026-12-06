@@ -60,6 +60,11 @@ Core 使用 OpenSSL EVP、NKEM v3（单接收方）、NKEM v4（多接收方）�
   相同地写出 v3 或 v4。发送方密钥缺失或只有两段时报错，不会静默改为不签名。
 - `nekokem_decrypt_file_verified_with_progress()`：解密 v3、v4、v5，并按
   `NekoKEMVerifyPolicy`（要求签名、只信任指定签名者）检查；全部检查通过后才提交输出。
+- `nekokem_reencrypt_file_with_progress()`：用调用方的私钥按同样的策略解密并验证已加密
+  文件，再用新的文件密钥为新的接收方列表加密（默认用同一把私钥签名，保留文件记录的原
+  文件名）。正文的认证数据和签名都覆盖收件人条目，所以不能只改文件头。解密结果只在
+  `work_directory`（默认输出所在目录）里以 `.nekokem-reencrypt-<随机>` 短暂存在，返回前
+  删除；输出可以就是输入文件，原子替换。
 - `nekokem_public_key_can_verify()`、`nekokem_public_key_legacy_fingerprint()`、
   `nekokem_export_legacy_public_key()`：判断公钥能否验证签名、计算只含两段加密分量的
   旧版指纹，以及导出 NekoKEM 4.x 可读的两段式公钥。

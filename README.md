@@ -450,6 +450,12 @@ encrypted/test.jpg.nkem -> plaintext/test.jpg
 ./nekokem decrypt hybrid --trust alice.key --require-trusted encrypted/from-alice.nkem output.txt keys/private.key.enc
 ```
 
+`reencrypt hybrid` 把已加密的文件换成另一把密钥：用 `keys/private.key.enc`（或 `--key` 指定的私钥）打开文件，再为列出的公钥重新加密，默认用同一把私钥签名并保留原文件名，不留下明文文件。输出可以就是输入文件；`--trust`、`--require-signature`、`--require-trusted` 检查原文件的签名，`--unsigned`、`--drop-name` 作用于新文件：
+
+```sh
+./nekokem reencrypt hybrid encrypted/test.nkem encrypted/test.nkem bob.key
+```
+
 接收方仍在使用 NekoKEM 4.x 或更早版本时，用 `--unsigned` 写入不签名的 NKEM v3/v4（接收方无法确认文件来自你），并把 `export-legacy-public-key` 导出的旧版公钥交给对方。旧版密钥对可用 `upgrade-key` 就地升级为身份密钥，加密密钥和密码不变：
 
 ```sh
