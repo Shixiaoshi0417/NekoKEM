@@ -272,6 +272,7 @@ private fun FilesPage(state: AppState) {
         kit.ActionRow(state.t(if (state.choosing == PathField.Input) "choosing" else "selectFile"), "", state.editable) { state.browse(PathField.Input) }
         if (chosen) kit.ActionRow(state.t("clearSelection"), "", state.editable, state::clearFile)
         kit.ButtonPair(state.t("encryptAction"), state.t("decryptAction"), state.editable && chosen, state::encrypt, state::decrypt)
+        kit.ActionRow(state.t("reencryptAction"), "", state.editable && chosen, state::reencrypt)
         if (state.unsigned) kit.InfoRow(state.t("unsignedWarning"), "", danger = true)
     }
     kit.SectionTitle(state.t("decryptKeyTitle"))
@@ -311,7 +312,8 @@ private fun PasswordDialog(state: AppState) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End) {
             kit.SecondaryButton(state.t("cancel"), onClick = state::cancelPassword)
             Spacer(Modifier.width(8.dp))
-            kit.PrimaryButton(state.t(if (state.fileAction == Kind.Encrypt) "encryptAction" else "decryptAction"), enabled = state.editable, onClick = state::confirmPassword)
+            val action = when (state.fileAction) { Kind.Encrypt -> "encryptAction"; Kind.Reencrypt -> "reencryptAction"; else -> "decryptAction" }
+            kit.PrimaryButton(state.t(action), enabled = state.editable, onClick = state::confirmPassword)
         }
     }
 }
@@ -434,7 +436,7 @@ private fun FormFeedback(state: AppState, first: Boolean = false) {
         }
     }
     val result = state.result ?: return
-    Notice(state.t(state.successMessage), danger = state.successMessage == "encryptedUnsigned", first = first) {
+    Notice(state.t(state.successMessage), danger = state.successMessage in listOf("encryptedUnsigned", "reencryptedUnsigned"), first = first) {
         result.output?.let { Detail(it) }
         val names = (if (state.ownRecipient) listOf(state.t("myPublicKey")) else emptyList()) + state.otherRecipients.map(::fileName) + state.recipients.map(state::label)
         if (names.isNotEmpty()) Detail("${state.t(if (names.size > 1) "recipients" else "recipient")}: ${names.joinToString(", ")}")
