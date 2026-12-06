@@ -387,7 +387,7 @@ private fun RecipientDialog(state: AppState) {
             Spacer(Modifier.width(8.dp))
             val warned = state.unverifiedWarned && unverified.isNotEmpty()
             if (warned) kit.DangerButton(state.t("encryptAnyway"), enabled = state.editable, onClick = state::confirmRecipients)
-            else kit.PrimaryButton(state.t("encryptAction"), enabled = state.editable && state.recipientCount > 0, onClick = state::confirmRecipients)
+            else kit.PrimaryButton(state.t(if (state.fileAction == Kind.Reencrypt) "reencryptAction" else "encryptAction"), enabled = state.editable && state.recipientCount > 0, onClick = state::confirmRecipients)
         }
     }
 }
