@@ -31,6 +31,8 @@
     <string name="settings_version_title">バージョン</string>
     <string name="password_label">秘密鍵のパスワード</string>
     <string name="password_confirmation_label">パスワードの確認</string>
+    <string name="current_password_label">現在のパスワード</string>
+    <string name="new_password_label">新しいパスワード</string>
     <string name="error_password_empty">パスワードを入力してください</string>
     <string name="error_passwords_mismatch">パスワードが一致しません</string>
     <string name="generate_password_title">新しい秘密鍵の保護</string>
@@ -63,6 +65,7 @@
     <string name="replace_keypair_message">新しい鍵ペアを生成すると、現在の公開鍵と秘密鍵が置き換えられます。現在の公開鍵で暗号化したファイルは現在の秘密鍵でしか復号できないため、先に暗号化秘密鍵をエクスポートしてバックアップしてください。</string>
     <string name="action_generate_keypair">鍵ペアを生成</string>
     <string name="action_check_password">秘密鍵のパスワードを確認</string>
+    <string name="action_change_password">秘密鍵のパスワードを変更</string>
     <string name="action_export_public_key">公開鍵をエクスポート</string>
     <string name="action_export_private_key">暗号化された秘密鍵をエクスポート</string>
     <string name="action_import_public_key">公開鍵をインポート</string>
@@ -79,6 +82,7 @@
     <string name="action_delete">削除</string>
     <string name="action_replace">置き換え</string>
     <string name="action_continue">続行</string>
+    <string name="action_change">変更</string>
     <string name="action_cancel">キャンセル</string>
     <string name="action_close">閉じる</string>
     <string name="action_use_key">この鍵を使用</string>
@@ -250,9 +254,11 @@
     <string name="action_upgrade_key">鍵をアップグレード</string>
     <string name="action_export_legacy_public_key">旧形式の公開鍵を書き出す</string>
     <string name="operation_upgrade_key">鍵のアップグレード</string>
+    <string name="operation_change_password">秘密鍵のパスワードを変更</string>
     <string name="operation_export_legacy_public_key">旧形式の公開鍵の書き出し</string>
     <string name="upgrade_password_title">ID 鍵にアップグレード</string>
     <string name="upgrade_password_message">この NekoKEM 4.x の鍵ペアに署名鍵を追加します。暗号化鍵、パスワード、既存ファイルはそのままです。秘密鍵のパスワードを入力してください。先に両方の鍵のバックアップを書き出してください。</string>
+    <string name="change_password_title">秘密鍵のパスワードを変更</string>
     <string name="action_export_legacy_private_key">5.2 以前向けに秘密鍵を書き出す</string>
     <string name="operation_export_legacy_private_key">5.2 以前向けの秘密鍵の書き出し</string>
     <string name="export_legacy_private_password_title">旧バージョン向けに書き出す</string>

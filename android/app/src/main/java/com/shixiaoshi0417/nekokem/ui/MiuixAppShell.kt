@@ -575,6 +575,9 @@ private fun LazyListScope.keysPage(state: NekoKEMUiState, actions: NekoKEMAction
             onSecond = actions.onCheckPassword,
             secondEnabled = canRun && state.privateKeyExists,
         )
+        if (state.privateKeyExists && state.canSign) {
+            Action(R.string.action_change_password, canRun, actions.onChangePassword)
+        }
         if (state.fingerprint != null && state.privateKeyExists && !state.canSign) {
             Action(R.string.action_upgrade_key, canRun, actions.onUpgradeKey)
         }

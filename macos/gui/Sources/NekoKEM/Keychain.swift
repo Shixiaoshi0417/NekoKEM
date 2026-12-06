@@ -47,6 +47,13 @@ enum PrivateKeyKeychain {
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 
+    /// Whether a password is saved for this key file, without reading it.
+    static func exists(_ path: String) -> Bool {
+        var item = query(path)
+        item[kSecMatchLimit as String] = kSecMatchLimitOne
+        return SecItemCopyMatching(item as CFDictionary, nil) == errSecSuccess
+    }
+
     enum Read { case password(String), missing, failed }
 
     static func read(_ path: String) -> Read {

@@ -8,7 +8,7 @@
 make core
 ```
 
-Core 使用 OpenSSL EVP、NKEM v3（单接收方）、NKEM v4（多接收方）、带发送方签名的 NKEM v5 和 NKPR v1/v2；固定依赖为 OpenSSL 4.1.0。NKEM v3 使用独立的
+Core 使用 OpenSSL EVP、NKEM v3（单接收方）、NKEM v4（多接收方）、带发送方签名的 NKEM v5 和 NKPR v1/v2；固定依赖为 OpenSSL 4.1.1。NKEM v3 使用独立的
 32-byte HKDF salt；NKPR 作为独立私钥容器继续维护。
 
 ## 公共 API
@@ -114,6 +114,8 @@ NKPR v1、v2 不带密钥承诺，别人写的这种文件可以被构造成能�
   询问口令之前解释规则。
 - `nekokem_update_private_key_format()`：把密钥对重写为 NKPR v3，口令不变；v2
   保留原密钥，v1 先升级为身份密钥。已是 v3 时不做改动，但仍核对口令和配对。
+- `nekokem_change_private_key_password()`：用旧口令打开身份私钥、核对配对后，把密钥对
+  以新口令重写为 NKPR v3，密钥和指纹不变。旧格式规则同上；4.x 两段式密钥需先升级。
 - `nekokem_export_private_key_legacy()`：把私钥以同一口令导出为 NekoKEM 5.2 及
   更早版本可读的 NKPR v2（两段式密钥为 v1）。
 - 这两个函数和 `nekokem_internal_private_key_fingerprint()` 同样只在带

@@ -1997,7 +1997,9 @@ static int file_remove_restored(const char *path)
 
 static int atomic_file_commit_pair_mode(AtomicFile *first,
                                         AtomicFile *second,
-                                        int replace)
+                                        int replace,
+                                        AtomicPairCheck check,
+                                        void *context)
 {
     AtomicFile *files[2] = {first, second};
     char *backups[2] = {NULL, NULL};
@@ -2049,6 +2051,10 @@ static int atomic_file_commit_pair_mode(AtomicFile *first,
         !lock_pair_directories(first->final_path, second->final_path,
                                lock_descriptors)) {
         saved_errno = errno != 0 ? errno : EIO;
+        goto rollback;
+    }
+    if (check != NULL && (second == NULL || !check(context))) {
+        saved_errno = EAGAIN;
         goto rollback;
     }
     for (index = 0U; index < count; ++index) {
@@ -2322,12 +2328,18 @@ rollback:
 
 int atomic_file_commit_pair(AtomicFile *first, AtomicFile *second)
 {
-    return atomic_file_commit_pair_mode(first, second, 1);
+    return atomic_file_commit_pair_mode(first, second, 1, NULL, NULL);
+}
+
+int atomic_file_commit_pair_checked(AtomicFile *first, AtomicFile *second,
+                                    AtomicPairCheck check, void *context)
+{
+    return atomic_file_commit_pair_mode(first, second, 1, check, context);
 }
 
 int atomic_file_commit_pair_new(AtomicFile *first, AtomicFile *second)
 {
-    return atomic_file_commit_pair_mode(first, second, 0);
+    return atomic_file_commit_pair_mode(first, second, 0, NULL, NULL);
 }
 
 int atomic_file_commit(AtomicFile *file)

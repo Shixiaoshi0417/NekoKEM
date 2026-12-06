@@ -597,6 +597,156 @@ cleanup:
     return success;
 }
 
+static int check_result(void *context)
+{
+    return *(const int *)context;
+}
+
+/* A checked pair commit publishes nothing when its check fails under the locks. */
+static int checked_pair_commit(void)
+{
+    int results[2] = {0, 1};
+    size_t index;
+
+    CHECK(write_text("checked.pub", "old public\n") &&
+          write_text("checked.enc", "old private\n"));
+    CHECK(chmod("checked.enc", 0600) == 0);
+    for (index = 0U; index < 2U; ++index) {
+        AtomicFile public_file = {0};
+        AtomicFile private_file = {0};
+        int committed;
+
+        CHECK(atomic_file_open(&public_file, "checked.pub", 0644) &&
+              atomic_file_open(&private_file, "checked.enc", 0600));
+        CHECK(fputs("new public\n", public_file.stream) >= 0 &&
+              fputs("new private\n", private_file.stream) >= 0);
+        committed = atomic_file_commit_pair_checked(
+            &public_file, &private_file, check_result, &results[index]);
+        atomic_file_abort(&public_file);
+        atomic_file_abort(&private_file);
+        CHECK(committed == results[index]);
+    }
+    CHECK(write_text("checked-expected.pub", "new public\n") &&
+          files_equal("checked.pub", "checked-expected.pub"));
+    return 1;
+}
+
+/*
+ * Changing the password keeps the keys and fingerprint and writes NKPR v3
+ * under the new password. A wrong old password, another public key, a
+ * two-component key or a foreign NKPR v2 key leave the files as they were.
+ */
+static int password_change(void)
+{
+    static const char old_text[] = "old private-key password";
+    static const char new_text[] = "new private-key password";
+    const unsigned char *old_password = (const unsigned char *)old_text;
+    const unsigned char *new_password = (const unsigned char *)new_text;
+    const size_t old_len = strlen(old_text);
+    const size_t new_len = strlen(new_text);
+    char before[NEKOKEM_FINGERPRINT_STRING_SIZE];
+    char after[NEKOKEM_FINGERPRINT_STRING_SIZE];
+    unsigned char *pem = NULL;
+    size_t pem_len = 0U;
+    unsigned int version = 0U;
+    int success = 0;
+
+    CHECK(nekokem_generate_keypair("change.pub", "change.enc", old_password,
+                                   old_len));
+    CHECK(fingerprint_of("change.pub", before));
+    CHECK(nekokem_change_private_key_password(
+              "change.pub", "change.enc", old_password, old_len,
+              new_password, new_len, 0x2U) == 0);
+    CHECK(nekokem_change_private_key_password(
+              "change.pub", "change.enc", old_password, old_len, NULL, 0U,
+              0U) == 0);
+    CHECK(nekokem_change_private_key_password(
+              "change.pub", "change.enc", old_password, old_len,
+              new_password, 0U, 0U) == 0);
+    /* A wrong old password or another key's public file changes nothing. */
+    CHECK(nekokem_change_private_key_password(
+              "change.pub", "change.enc", new_password, new_len,
+              new_password, new_len, 0U) == 0);
+    CHECK(nekokem_generate_keypair("change-other.pub", "change-other.enc",
+                                   old_password, old_len));
+    CHECK(nekokem_change_private_key_password(
+              "change-other.pub", "change.enc", old_password, old_len,
+              new_password, new_len, 0U) == 0);
+    CHECK(nekokem_check_private_key_password("change.enc", old_password,
+                                             old_len) == 1);
+
+    CHECK(nekokem_change_private_key_password(
+              "change.pub", "change.enc", old_password, old_len,
+              new_password, new_len, 0U) == 1);
+    CHECK(nkpr_version_of("change.enc") == (int)NKPR_VERSION_COMMITTED);
+    CHECK(nekokem_check_private_key_password("change.enc", old_password,
+                                             old_len) == 0);
+    CHECK(nekokem_check_private_key_password("change.enc", new_password,
+                                             new_len) == 1);
+    CHECK(fingerprint_of("change.pub", after) && strcmp(before, after) == 0);
+    CHECK(nekokem_update_private_key_format("change.pub", "change.enc",
+                                            new_password, new_len, 0U) == 1);
+
+    /* An NKPR v2 copy opens only as the own key, and becomes NKPR v3. */
+    if (!protected_private_key_read_version("change.enc", new_password,
+                                            new_len, &pem, &pem_len,
+                                            &version) ||
+        !protected_private_key_write_version("change-v2.enc", pem, pem_len,
+                                             new_password, new_len,
+                                             NKPR_VERSION_IDENTITY)) {
+        fprintf(stderr, "Cannot prepare the NKPR v2 copy\n");
+        goto cleanup;
+    }
+    CHECK(nekokem_change_private_key_password(
+              "change.pub", "change-v2.enc", new_password, new_len,
+              old_password, old_len, 0U) ==
+          NEKOKEM_ERROR_LEGACY_PRIVATE_KEY);
+    CHECK(nkpr_version_of("change-v2.enc") == (int)NKPR_VERSION_IDENTITY);
+    CHECK(nekokem_change_private_key_password(
+              "change.pub", "change-v2.enc", new_password, new_len,
+              old_password, old_len, NEKOKEM_PRIVATE_KEY_LEGACY) == 1);
+    CHECK(nkpr_version_of("change-v2.enc") == (int)NKPR_VERSION_COMMITTED);
+    CHECK(nekokem_check_private_key_password("change-v2.enc", old_password,
+                                             old_len) == 1);
+    CHECK(fingerprint_of("change.pub", after) && strcmp(before, after) == 0);
+
+    /* A NekoKEM 4.x key must be upgraded before its password changes. */
+    {
+        const char *end = NULL;
+        size_t index;
+        size_t two_len = 0U;
+        static const char marker[] = "-----END PRIVATE KEY-----\n";
+        int found = 0;
+
+        for (index = 0U; index + sizeof(marker) - 1U <= pem_len; ++index) {
+            if (memcmp(pem + index, marker, sizeof(marker) - 1U) == 0 &&
+                ++found == 2) {
+                end = (const char *)pem + index + sizeof(marker) - 1U;
+                break;
+            }
+        }
+        CHECK(end != NULL);
+        two_len = (size_t)(end - (const char *)pem);
+        CHECK(protected_private_key_write_version(
+            "change-v1.enc", pem, two_len, old_password, old_len,
+            NKPR_VERSION));
+        CHECK(nekokem_export_legacy_public_key("change.pub", "change-v1.pub"));
+    }
+    CHECK(nekokem_check_private_key_password_flags(
+              "change-v1.enc", old_password, old_len,
+              NEKOKEM_PRIVATE_KEY_LEGACY) == 1);
+    CHECK(nekokem_change_private_key_password(
+              "change-v1.pub", "change-v1.enc", old_password, old_len,
+              new_password, new_len, NEKOKEM_PRIVATE_KEY_LEGACY) == 0);
+    CHECK(nkpr_version_of("change-v1.enc") == (int)NKPR_VERSION);
+    CHECK(nekokem_public_key_can_verify("change-v1.pub") == 0);
+    success = 1;
+
+cleanup:
+    secure_free(pem, pem_len);
+    return success;
+}
+
 int main(void)
 {
     static const char *const files[] = {
@@ -604,7 +754,11 @@ int main(void)
         "legacy.nkem", "restored.txt", "exported.enc", "wrong.enc",
         "legacy-v1.enc", "legacy-v3.enc", "legacy.pub", "other.pub",
         "other.enc", "crafted-v2.enc", "crafted-export.enc", "flags.enc",
-        "again.enc", "v3-before.enc", ".nekokem-pair.lock",
+        "again.enc", "v3-before.enc", "change.pub", "change.enc",
+        "change-other.pub", "change-other.enc", "change-v2.enc",
+        "change-v1.enc", "change-v1.pub", "checked.pub", "checked.enc",
+        "checked-expected.pub",
+        ".nekokem-pair.lock",
     };
     char directory[] = "/tmp/nekokem-nkpr-v3.XXXXXX";
     size_t index;
@@ -615,7 +769,8 @@ int main(void)
         return EXIT_FAILURE;
     }
     success = known_answer_and_commitment() && crafted_two_password_v2() &&
-              identity_key_as_v3();
+              identity_key_as_v3() && password_change() &&
+              checked_pair_commit();
     for (index = 0U; index < sizeof(files) / sizeof(files[0]); ++index) {
         (void)remove(files[index]);
     }

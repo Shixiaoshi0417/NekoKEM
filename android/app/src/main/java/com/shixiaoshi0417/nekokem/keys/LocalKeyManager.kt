@@ -121,6 +121,40 @@ class LocalKeyManager internal constructor(
         }
     }
 
+    /**
+     * Protects this device's identity key pair with [newPassword]; the keys
+     * and fingerprint stay the same. A 4.x key is upgraded first. Takes
+     * ownership of both passwords.
+     */
+    fun changePassword(oldPassword: ByteArray, newPassword: ByteArray): Int = keyMutationLock.withLock {
+        try {
+            when {
+                oldPassword.isEmpty() || newPassword.isEmpty() -> NativeBridge.RESULT_INVALID_ARGUMENT
+                !NativeBridge.nativePublicKeyCanVerify(publicKey.absolutePath) -> NativeBridge.RESULT_INVALID_ARGUMENT
+                else -> {
+                    val result = NativeBridge.nativeChangePrivateKeyPassword(
+                        publicKey.absolutePath,
+                        privateKey.absolutePath,
+                        oldPassword,
+                        newPassword,
+                    )
+                    if (result != NativeBridge.RESULT_SUCCESS) {
+                        result
+                    } else if (!setAndVerifyRegularFileMode(publicKey, PRIVATE_FILE_MODE)) {
+                        RESULT_STORAGE_ERROR
+                    } else {
+                        NativeBridge.RESULT_SUCCESS
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            RESULT_STORAGE_ERROR
+        } finally {
+            oldPassword.fill(0)
+            newPassword.fill(0)
+        }
+    }
+
     /** Only the two encryption components, for recipients on NekoKEM 4.x. */
     fun exportLegacyPublicKey(output: File): Int = try {
         val result = NativeBridge.nativeExportLegacyPublicKey(

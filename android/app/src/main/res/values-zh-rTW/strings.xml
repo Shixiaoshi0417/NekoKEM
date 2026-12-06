@@ -31,6 +31,8 @@
     <string name="settings_version_title">版本</string>
     <string name="password_label">私鑰密碼</string>
     <string name="password_confirmation_label">確認密碼</string>
+    <string name="current_password_label">目前密碼</string>
+    <string name="new_password_label">新密碼</string>
     <string name="error_password_empty">密碼不能留空</string>
     <string name="error_passwords_mismatch">兩次輸入的密碼不一致</string>
     <string name="generate_password_title">保護新私鑰</string>
@@ -63,6 +65,7 @@
     <string name="replace_keypair_message">產生新的金鑰對會取代目前的公鑰和私鑰。之後，以目前公鑰加密的檔案只能用目前私鑰解密，請先匯出並備份加密私鑰。</string>
     <string name="action_generate_keypair">產生金鑰對</string>
     <string name="action_check_password">驗證私鑰密碼</string>
+    <string name="action_change_password">變更私鑰密碼</string>
     <string name="action_export_public_key">匯出公鑰</string>
     <string name="action_export_private_key">匯出加密私鑰</string>
     <string name="action_import_public_key">匯入公鑰</string>
@@ -79,6 +82,7 @@
     <string name="action_delete">刪除</string>
     <string name="action_replace">取代</string>
     <string name="action_continue">繼續</string>
+    <string name="action_change">變更</string>
     <string name="action_cancel">取消</string>
     <string name="action_close">關閉</string>
     <string name="action_use_key">使用此金鑰</string>
@@ -250,9 +254,11 @@
     <string name="action_upgrade_key">升級金鑰</string>
     <string name="action_export_legacy_public_key">匯出舊版公開金鑰</string>
     <string name="operation_upgrade_key">升級金鑰</string>
+    <string name="operation_change_password">變更私鑰密碼</string>
     <string name="operation_export_legacy_public_key">匯出舊版公開金鑰</string>
     <string name="upgrade_password_title">升級為身分金鑰</string>
     <string name="upgrade_password_message">為此 NekoKEM 4.x 金鑰對加入簽章金鑰。加密金鑰、密碼和舊檔案都保持不變。請輸入私密金鑰密碼，並先匯出兩個金鑰的備份。</string>
+    <string name="change_password_title">變更私鑰密碼</string>
     <string name="action_export_legacy_private_key">匯出給 5.2 及更早版本的私密金鑰</string>
     <string name="operation_export_legacy_private_key">匯出給 5.2 及更早版本的私密金鑰</string>
     <string name="export_legacy_private_password_title">匯出給舊版本</string>

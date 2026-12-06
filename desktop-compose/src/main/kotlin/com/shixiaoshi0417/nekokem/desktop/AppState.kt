@@ -19,7 +19,7 @@ enum class KeySource { Path, Paste }
 // The key page generates identity keys, upgrades a 4.x or 5.2 key pair, or
 // exports for older versions: the two-component public key that NekoKEM 4.x
 // reads, or the user's private key in the format NekoKEM 5.2 reads.
-enum class KeyMode { Generate, Upgrade, Export }
+enum class KeyMode { Generate, Password, Upgrade, Export }
 enum class PathField { Input, Output, KeyPath, PublicPath, PrivatePath, ContactKeyPath, SignKeyPath, OwnPublicKey, OtherPrivateKey, DecryptFolder }
 enum class Feedback { Form, List }
 
@@ -66,6 +66,8 @@ class AppState(
     var privatePath by mutableStateOf(""); private set
     val password = TextFieldState()
     val confirmation = TextFieldState()
+    // Password mode: the new password; [password] holds the current one.
+    val newPassword = TextFieldState()
     val keyText = TextFieldState()
     var source by mutableStateOf(KeySource.Path); private set
     // Saved-contact recipients, in selection order: shared by the Contacts and Encrypt pages.
@@ -162,7 +164,7 @@ class AppState(
     fun label(contact: Contact) = contact.note.ifEmpty { contact.name.ifEmpty { t("pastedKey") } }
 
     val kind get() = when (view) {
-        View.Keygen -> when (keyMode) { KeyMode.Generate -> Kind.Keygen; KeyMode.Upgrade -> Kind.Upgrade; KeyMode.Export -> if (exportPrivate) Kind.ExportLegacyPrivate else Kind.ExportLegacy }
+        View.Keygen -> when (keyMode) { KeyMode.Generate -> Kind.Keygen; KeyMode.Password -> Kind.ChangePassword; KeyMode.Upgrade -> Kind.Upgrade; KeyMode.Export -> if (exportPrivate) Kind.ExportLegacyPrivate else Kind.ExportLegacy }
         else -> Kind.Fingerprint
     }
     val signing get() = fileAction == Kind.Encrypt && !unsigned
@@ -295,7 +297,7 @@ class AppState(
     private fun clear(state: TextFieldState) { state.clearText(); state.undoState.clearHistory() }
     // Pasted contact text should be public, but is scrubbed like key text in
     // case a private key was pasted by mistake.
-    fun clearSecrets() { clear(password); clear(confirmation); clear(keyText); clear(contactKeyText) }
+    fun clearSecrets() { clear(password); clear(confirmation); clear(newPassword); clear(keyText); clear(contactKeyText) }
 
     private fun resetFeedback() {
         result = null; failure = null; invalidField = null; progress = null
@@ -323,9 +325,11 @@ class AppState(
     }
     fun changeKeyMode(mode: KeyMode) {
         if (locked || !loaded || mode == keyMode) return
-        clear(password); clear(confirmation)
+        clear(password); clear(confirmation); clear(newPassword)
         setPath(PathField.Output, "")
         keyMode = mode
+        // A new password is for the user's own key pair unless they pick another.
+        if (mode == KeyMode.Password) { if (publicPath.isEmpty()) publicPath = ownPublicKey; if (privatePath.isEmpty()) privatePath = signKeyPath }
         withdrawReplace(); withdrawOverwrite(); withdrawLegacy(); resetFeedback()
         if (mode == KeyMode.Export && exportPrivate && privatePath.isEmpty()) privatePath = signKeyPath
     }
@@ -349,7 +353,7 @@ class AppState(
         scope.launch {
             try {
                 // Upgrading changes existing key files, so it opens them.
-                val opening = view == View.Keygen && (keyMode == KeyMode.Upgrade || (keyMode == KeyMode.Export && field == PathField.PrivatePath))
+                val opening = view == View.Keygen && (keyMode == KeyMode.Upgrade || keyMode == KeyMode.Password || (keyMode == KeyMode.Export && field == PathField.PrivatePath))
                 val saving = field in listOf(PathField.Output, PathField.PublicPath, PathField.PrivatePath) && !opening
                 val value = if (field == PathField.DecryptFolder) {
                     files.folder(decryptFolder.ifEmpty { null })
@@ -394,6 +398,7 @@ class AppState(
         }
         if (bytes(password.text) > 1024) return invalid("password-limit", "password")
         if (bytes(confirmation.text) > 1024) return invalid("password-limit", "confirmation")
+        if (bytes(newPassword.text) > 1024) return invalid("password-limit", "newPassword")
         if (view == View.Keygen && keyMode == KeyMode.Export && exportPrivate) {
             if (privatePath.isEmpty()) return invalid("invalid-path", "privatePath")
             if (output.isEmpty()) return invalid("invalid-path", "output")
@@ -406,6 +411,8 @@ class AppState(
             if (privatePath.isEmpty()) return invalid("invalid-path", "privatePath")
             if (password.text.isEmpty()) return invalid("password-empty", "password")
             if (keyMode == KeyMode.Generate && !same(password.text, confirmation.text)) return invalid("password-mismatch", "confirmation")
+            if (keyMode == KeyMode.Password && newPassword.text.isEmpty()) return invalid("password-empty", "newPassword")
+            if (keyMode == KeyMode.Password && !same(newPassword.text, confirmation.text)) return invalid("password-mismatch", "confirmation")
         } else if (source == KeySource.Paste) {
             if (keyText.text.isEmpty() || bytes(keyText.text) > 1048576) return invalid("key-limit", "keyText")
         } else if (keyPath.isEmpty()) return invalid("invalid-path", "keyPath")
@@ -440,12 +447,14 @@ class AppState(
         val kind = kind
         val exporting = kind == Kind.ExportLegacy || kind == Kind.ExportLegacyPrivate
         val keys = kind == Kind.Keygen || kind == Kind.Upgrade
+        val changing = kind == Kind.ChangePassword
         val pasted = kind == Kind.Fingerprint && source == KeySource.Paste
         val request = OperationRequest(
             id = jobId, kind = kind, output = if (exporting) output else "",
             keyPath = if (kind == Kind.ExportLegacy || (kind == Kind.Fingerprint && !pasted)) keyPath else "",
-            publicPath = if (keys) publicPath else "", privatePath = if (keys || kind == Kind.ExportLegacyPrivate) privatePath else "",
-            password = if (passwordRequired) password.text else "", confirmation = if (kind == Kind.Keygen) confirmation.text else "",
+            publicPath = if (keys || changing) publicPath else "", privatePath = if (keys || changing || kind == Kind.ExportLegacyPrivate) privatePath else "",
+            password = if (passwordRequired) password.text else "", confirmation = if (kind == Kind.Keygen || changing) confirmation.text else "",
+            newPassword = if (changing) newPassword.text else "",
             keyText = if (pasted) keyText.text else "", paste = pasted,
             replace = kind == Kind.Keygen && replaceOffered && replace,
             overwrite = exporting && overwriteOffered && overwrite,
@@ -458,7 +467,7 @@ class AppState(
                 result = native { Backend.run(request, ::reportProgress) }
                 // A new or upgraded key pair becomes the user's own keys.
                 if (keys) { ownPublicKey = request.publicPath; signKeyPath = request.privatePath; storePreferences() }
-                successMessage = when (kind) { Kind.Upgrade -> "keyUpgraded"; Kind.ExportLegacy -> "legacyExported"; Kind.ExportLegacyPrivate -> "legacyPrivateExported"; else -> "success" }
+                successMessage = when (kind) { Kind.Upgrade -> "keyUpgraded"; Kind.ChangePassword -> "passwordChanged"; Kind.ExportLegacy -> "legacyExported"; Kind.ExportLegacyPrivate -> "legacyPrivateExported"; else -> "success" }
             } catch (error: Throwable) {
                 val message = code(error)
                 failure = message
@@ -469,7 +478,7 @@ class AppState(
                 // The native layer zeroized its copy; the fields are cleared here.
                 // Core did not use the password before the older-format warning,
                 // so it stays for the confirmation instead of being typed again.
-                if (legacyOffered) { clear(confirmation); clear(keyText); clear(contactKeyText) } else clearSecrets()
+                if (legacyOffered) { clear(confirmation); clear(newPassword); clear(keyText); clear(contactKeyText) } else clearSecrets()
                 busy = false; cancelling = false
             }
             closeIfRequested()

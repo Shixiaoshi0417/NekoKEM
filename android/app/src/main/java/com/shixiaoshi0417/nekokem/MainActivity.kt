@@ -72,6 +72,7 @@ import com.shixiaoshi0417.nekokem.progress.OperationProgressSnapshot
 import com.shixiaoshi0417.nekokem.progress.OperationProgressTracker
 import com.shixiaoshi0417.nekokem.ui.AppAlertDialog
 import com.shixiaoshi0417.nekokem.ui.DialogButton
+import com.shixiaoshi0417.nekokem.ui.ChangePasswordDialog
 import com.shixiaoshi0417.nekokem.ui.GeneratePasswordDialog
 import com.shixiaoshi0417.nekokem.ui.PasswordManagerOptions
 import com.shixiaoshi0417.nekokem.ui.findActivity
@@ -330,6 +331,7 @@ private fun NekoKEMRoute(
     }
     var running by remember { mutableStateOf(false) }
     var showGeneratePasswordDialog by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
     var passwordPrompt by remember { mutableStateOf<PasswordPrompt?>(null) }
     var pendingDelete by remember { mutableStateOf<DeleteTarget?>(null) }
     var confirmPrivateKeyReplacement by remember { mutableStateOf(false) }
@@ -1428,6 +1430,36 @@ private fun NekoKEMRoute(
                     },
                 ) {
                     keyManager.generateKeypair(password, replace)
+                }
+            },
+        )
+    }
+
+    if (showChangePasswordDialog) {
+        ChangePasswordDialog(
+            passwordManager = PasswordManagerOptions(
+                credentialIds = setOfNotNull(
+                    PasswordManagerCredentials.credentialId(keyState.fingerprint),
+                    keyState.legacyFingerprint?.let(PasswordManagerCredentials::credentialId),
+                ),
+                offerSave = true,
+            ),
+            onDismiss = { showChangePasswordDialog = false },
+            onConfirm = { current, password, savePassword ->
+                showChangePasswordDialog = false
+                // runKeyOperation clears the new password; the operation owns the current one.
+                if (running) current.fill(0)
+                runKeyOperation(
+                    operationResource = R.string.operation_change_password,
+                    sensitiveInput = password,
+                    passwordToSave = if (savePassword) password.copyOf() else null,
+                    completionDetails = {
+                        keyCompletionDetails(
+                            context.getString(R.string.default_private_key_filename),
+                        )
+                    },
+                ) {
+                    keyManager.changePassword(current, password.copyOf())
                 }
             },
         )
@@ -2561,6 +2593,7 @@ private fun NekoKEMRoute(
             onUiStyleChange = onUiStyleChange,
             onThemeColorsChange = onThemeColorsChange,
             onUpgradeKey = { passwordPrompt = PasswordPrompt.UPGRADE_KEY },
+            onChangePassword = { showChangePasswordDialog = true },
             onExportLegacyPublicKey = {
                 pendingOutputAction = PendingOutputAction.EXPORT_LEGACY_PUBLIC_KEY
                 createOutputLauncher.launch(legacyPublicKeyExportRequest())
@@ -2672,6 +2705,7 @@ private fun resultReason(
             R.string.operation_select_temporary_private_key ->
                 R.string.error_reason_authentication
             R.string.operation_upgrade_key -> R.string.error_reason_upgrade
+            R.string.operation_change_password -> R.string.error_reason_authentication
             R.string.operation_export_public_key,
             R.string.operation_export_legacy_public_key,
             R.string.operation_export_private_key -> R.string.error_reason_export

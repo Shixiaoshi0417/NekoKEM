@@ -81,7 +81,7 @@ check changes no application, Core or container version.
 ## Toolchain version policy
 
 CI and Release explicitly select Rust `1.99.0`, Node.js `24.21.0` and Python
-`3.13.16`. OpenSSL remains `4.1.0`. The Android app is built with build-tools `36.0.0`; the APK
+`3.13.16`. OpenSSL is `4.1.1`. The Android app is built with build-tools `36.0.0`; the APK
 is signed and verified with build-tools `35.0.0`. Their existing checksum/SDK checks
 stay in place. Publish uses exactly build-tools
 `35.0.0` even when a runner also has a newer version. The Publish token is
@@ -206,7 +206,7 @@ stays on `macos-15`):
 - `NekoKEM-macos-arm64-GUI.zip`: `NekoKEM.app` and `build-metadata.json`.
 - `NekoKEM-macos-arm64-GUI.dmg`: a disk image of the same folder.
 
-The app runs on macOS 13 or newer and is arm64 only. OpenSSL 4.1.0 is statically
+The app runs on macOS 13 or newer and is arm64 only. OpenSSL 4.1.1 is statically
 linked with arm64 assembly acceleration; macOS system libraries and frameworks
 remain runtime dependencies. CLI and GUI use ad-hoc signatures, with no Developer
 ID or Apple notarization: the build verifies their structure and integrity, which
@@ -244,7 +244,7 @@ each architecture:
   the architecture's `gui-SHA256SUMS.txt`. Not GPG signed.
 
 The app carries its Java runtime. The bridge links the pinned static PIC OpenSSL
-4.1.0 with hidden symbols; the packaging script requires that it needs no system
+4.1.1 with hidden symbols; the packaging script requires that it needs no system
 OpenSSL and keeps immediate binding, read-only relocations and a non-executable
 stack, and that the project and OpenSSL licences are in the package. The fully
 static CLI archives are built as before. Other distributions and native Wayland

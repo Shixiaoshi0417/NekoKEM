@@ -187,7 +187,7 @@ menu, or System Settings, Privacy & Security, Open Anyway.
 
 ## Build / 构建
 
-Every platform first builds the pinned static OpenSSL 4.1.0, then the bridge
+Every platform first builds the pinned static OpenSSL 4.1.1, then the bridge
 against it, then the app. CI (`.github/workflows/ci.yml`) and the Release
 workflow run exactly these steps. CI also checks the bridge with
 `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, so run

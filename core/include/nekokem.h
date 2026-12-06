@@ -383,6 +383,24 @@ NEKOKEM_API int nekokem_update_private_key_format(
     uint32_t flags);
 
 /*
+ * Changes the password of an identity key pair: the private key is opened
+ * with old_password, its public file must hold its four public keys, and the
+ * pair is written again as NKPR v3 protected by new_password, atomically
+ * under the pair lock. The keys and fingerprint stay the same. A
+ * two-component key (NekoKEM 4.x) is refused: upgrade it first. NKPR v1 and
+ * v2 open only with NEKOKEM_PRIVATE_KEY_LEGACY, as above. Returns 1, 0 or
+ * NEKOKEM_ERROR_LEGACY_PRIVATE_KEY.
+ */
+NEKOKEM_API int nekokem_change_private_key_password(
+    const char *public_key_path,
+    const char *private_key_path,
+    const unsigned char *old_password,
+    size_t old_password_len,
+    const unsigned char *new_password,
+    size_t new_password_len,
+    uint32_t flags);
+
+/*
  * Writes a private key to output_path in the format NekoKEM 5.2 and earlier
  * read (NKPR v2, or v1 for a two-component key), protected by the same
  * password, for moving it to an older installation. An NKPR v1 or v2 input

@@ -36,6 +36,8 @@
 
     <string name="password_label">Private-key password</string>
     <string name="password_confirmation_label">Confirm password</string>
+    <string name="current_password_label">Current password</string>
+    <string name="new_password_label">New password</string>
     <string name="error_password_empty">Password must not be empty</string>
     <string name="error_passwords_mismatch">Passwords do not match</string>
     <string name="generate_password_title">Protect new private key</string>
@@ -70,6 +72,7 @@
 
     <string name="action_generate_keypair">Generate Keypair</string>
     <string name="action_check_password">Verify Private-Key Password</string>
+    <string name="action_change_password">Change Private-Key Password</string>
     <string name="action_export_public_key">Export Public Key</string>
     <string name="action_export_private_key">Export Encrypted Private Key</string>
     <string name="action_import_public_key">Import Public Key</string>
@@ -86,6 +89,7 @@
     <string name="action_delete">Delete</string>
     <string name="action_replace">Replace</string>
     <string name="action_continue">Continue</string>
+    <string name="action_change">Change</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_close">Close</string>
     <string name="action_use_key">Use Key</string>
@@ -265,9 +269,11 @@
     <string name="action_upgrade_key">Upgrade key</string>
     <string name="action_export_legacy_public_key">Export legacy public key</string>
     <string name="operation_upgrade_key">Upgrade key</string>
+    <string name="operation_change_password">Change private-key password</string>
     <string name="operation_export_legacy_public_key">Export legacy public key</string>
     <string name="upgrade_password_title">Upgrade to an identity key</string>
     <string name="upgrade_password_message">Adds signing keys to this NekoKEM 4.x key pair. Its encryption keys, password and old files stay unchanged. Enter the private key password. Export a backup of both keys first.</string>
+    <string name="change_password_title">Change private-key password</string>
     <string name="action_export_legacy_private_key">Export private key for 5.2 and earlier</string>
     <string name="operation_export_legacy_private_key">Export private key for 5.2 and earlier</string>
     <string name="export_legacy_private_password_title">Export for older versions</string>

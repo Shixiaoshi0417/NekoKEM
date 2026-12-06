@@ -14,7 +14,7 @@ enum Destination: String, CaseIterable, Identifiable {
 enum Screen: String { case keygen, files, fingerprint, contacts, settings }
 // The key page generates identity keys, upgrades a 4.x key pair or exports the
 // two-component public key that NekoKEM 4.x and earlier read.
-enum KeyMode: Int { case generate, upgrade, export }
+enum KeyMode: Int { case generate, password, upgrade, export }
 enum PathField: String { case input, output, keyPath, publicPath, privatePath, contactKeyPath, signKeyPath, ownPublicKey, otherPrivateKey }
 enum Feedback { case form, list }
 
@@ -75,6 +75,8 @@ final class AppState: ObservableObject {
     }
     @Published var password = "" { didSet { edited("password") } }
     @Published var confirmation = "" { didSet { edited("confirmation") } }
+    // Change password: the new password; `password` holds the current one.
+    @Published var newPassword = "" { didSet { edited("newPassword") } }
     // Ticked to hand the password to the login keychain once the operation accepts it.
     @Published var saveToKeychain = false
     // What the keychain last answered: saved, not saved, or nothing saved for this key.
@@ -197,6 +199,7 @@ final class AppState: ObservableObject {
         case .keygen:
             switch keyMode {
             case .generate: return .keygen
+            case .password: return .changePassword
             case .upgrade: return .upgrade
             case .export: return exportPrivate ? .exportLegacyPrivate : .exportLegacy
             }
@@ -211,7 +214,7 @@ final class AppState: ObservableObject {
         return fileAction == .encrypt || fileAction == .reencrypt ? signKeyPath : decryptKey
     }
     /// A new key has no saved password to fill in.
-    var keychainFillOffered: Bool { askingPassword || (screen == .keygen && (keyMode == .upgrade || (keyMode == .export && exportPrivate))) }
+    var keychainFillOffered: Bool { askingPassword || (screen == .keygen && (keyMode == .upgrade || keyMode == .password || (keyMode == .export && exportPrivate))) }
 
     /// Reads the saved password into the field, after Touch ID or the login password.
     func fillFromKeychain() {
@@ -401,7 +404,7 @@ final class AppState: ObservableObject {
 
     // Pasted contact text should be public, but is cleared like key text in
     // case a private key was pasted by mistake.
-    func clearSecrets() { password = ""; confirmation = ""; keyText = ""; contactKeyText = ""; saveToKeychain = false }
+    func clearSecrets() { password = ""; confirmation = ""; newPassword = ""; keyText = ""; contactKeyText = ""; saveToKeychain = false }
 
     private func resetFeedback() {
         result = nil; failure = nil; invalidField = nil; progress = nil
@@ -440,11 +443,20 @@ final class AppState: ObservableObject {
     }
     func changeKeyMode(_ mode: KeyMode) {
         if locked || !loaded || mode == keyMode { return }
-        password = ""; confirmation = ""
+        password = ""; confirmation = ""; newPassword = ""
         output = ""
         keyMode = mode
         withdrawReplace(); withdrawOverwrite(); withdrawLegacy(); resetFeedback()
         if mode == .export && exportPrivate && privatePath.isEmpty { privatePath = signKeyPath }
+        // A new password is for the user's own key pair unless they pick another.
+        if mode == .password {
+            #if os(iOS)
+            publicPath = ownPublicKey; privatePath = signKeyPath
+            #else
+            if publicPath.isEmpty { publicPath = ownPublicKey }
+            if privatePath.isEmpty { privatePath = signKeyPath }
+            #endif
+        }
         #if os(iOS)
         fillSaveDefaults()
         #endif
@@ -469,7 +481,7 @@ final class AppState: ObservableObject {
     /// The field names a file that the operation writes, rather than one it reads.
     func saves(_ field: PathField) -> Bool {
         // Upgrading changes existing key files, so it opens them.
-        let opening = screen == .keygen && (keyMode == .upgrade || (keyMode == .export && field == .privatePath))
+        let opening = screen == .keygen && (keyMode == .upgrade || keyMode == .password || (keyMode == .export && field == .privatePath))
         return [.output, .publicPath, .privatePath].contains(field) && !opening
     }
     private func saveName(_ field: PathField) -> String {
@@ -552,6 +564,7 @@ final class AppState: ObservableObject {
         }
         if password.utf8.count > 1024 { return invalid("password-limit", "password") }
         if confirmation.utf8.count > 1024 { return invalid("password-limit", "confirmation") }
+        if newPassword.utf8.count > 1024 { return invalid("password-limit", "newPassword") }
         if screen == .keygen && keyMode == .export && exportPrivate {
             if privatePath.isEmpty { return invalid("invalid-path", "privatePath") }
             if output.isEmpty { return invalid("invalid-path", "output") }
@@ -564,6 +577,8 @@ final class AppState: ObservableObject {
             if privatePath.isEmpty { return invalid("invalid-path", "privatePath") }
             if password.isEmpty { return invalid("password-empty", "password") }
             if keyMode == .generate && password != confirmation { return invalid("password-mismatch", "confirmation") }
+            if keyMode == .password && newPassword.isEmpty { return invalid("password-empty", "newPassword") }
+            if keyMode == .password && newPassword != confirmation { return invalid("password-mismatch", "confirmation") }
         } else if pasteKey {
             if keyText.isEmpty || keyText.utf8.count > 1_048_576 { return invalid("key-limit", "keyText") }
         } else if keyPath.isEmpty { return invalid("invalid-path", "keyPath") }
@@ -600,21 +615,25 @@ final class AppState: ObservableObject {
         let kind = self.kind
         let exporting = kind == .exportLegacy || kind == .exportLegacyPrivate
         let keys = kind == .keygen || kind == .upgrade
+        let changing = kind == .changePassword
         let pasting = kind == .fingerprint && pasteKey
         var request = OperationRequest(id: jobId, kind: kind)
         request.output = exporting ? output : ""
         request.keyPath = kind == .exportLegacy || (kind == .fingerprint && !pasting) ? keyPath : ""
-        request.publicPath = keys ? publicPath : ""
-        request.privatePath = keys || kind == .exportLegacyPrivate ? privatePath : ""
+        request.publicPath = keys || changing ? publicPath : ""
+        request.privatePath = keys || changing || kind == .exportLegacyPrivate ? privatePath : ""
         request.password = passwordRequired ? password : ""
-        request.confirmation = kind == .keygen ? confirmation : ""
+        request.confirmation = kind == .keygen || changing ? confirmation : ""
+        request.newPassword = changing ? newPassword : ""
         request.keyText = pasting ? keyText : ""
         request.paste = pasting
         request.replace = kind == .keygen && replaceOffered && replace
         request.overwrite = exporting && overwriteOffered && overwrite
         request.legacyConfirmed = kind == .upgrade && legacyOffered && legacyConfirmed && legacyWait == 0
         withdrawReplace(); withdrawOverwrite(); withdrawLegacy()
+        // A password saved for this key is replaced by the new one, so the keychain never fills in a stale one.
         let remember = (keys || kind == .exportLegacyPrivate) && saveToKeychain
+            || changing && !demo && (saveToKeychain || PrivateKeyKeychain.exists(privatePath))
         // The native layer keeps its own copy until it finishes; the fields are cleared now.
         clearSecrets()
         let id = jobId
@@ -632,9 +651,10 @@ final class AppState: ObservableObject {
                 result = outcome
                 // A new or upgraded key pair becomes the user's own keys.
                 if keys { ownPublicKey = request.publicPath; signKeyPath = request.privatePath; storePreferences() }
-                if remember { rememberPassword(request.privatePath, request.password) }
+                if remember { rememberPassword(request.privatePath, changing ? request.newPassword : request.password) }
                 switch kind {
                 case .upgrade: successMessage = "keyUpgraded"
+                case .changePassword: successMessage = "passwordChanged"
                 case .exportLegacy: successMessage = "legacyExported"
                 case .exportLegacyPrivate: successMessage = "legacyPrivateExported"
                 default: successMessage = "success"
@@ -1106,6 +1126,12 @@ final class AppState: ObservableObject {
             publicPath = ""; privatePath = ""
             fillSaveDefaults()
             if name == "keys-generate" { keysPath = [.generate] }
+            #endif
+        case "keys-change-password":
+            screen = .keygen; keyMode = .password; publicPath = ownPublicKey; privatePath = signKeyPath
+            password = "demo-password"; newPassword = "new-demo-password"; confirmation = "new-demo-password"
+            #if os(iOS)
+            keysPath = [.password]
             #endif
         case "keys-export-private":
             screen = .keygen; keyMode = .export; exportPrivate = true; privatePath = signKeyPath

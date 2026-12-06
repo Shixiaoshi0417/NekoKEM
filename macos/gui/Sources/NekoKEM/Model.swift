@@ -1,13 +1,15 @@
 import Foundation
 
 /// The commands of desktop/bridge/src/lib.rs, typed for Swift.
-enum Kind: String { case keygen, encrypt, decrypt, fingerprint, upgrade, exportLegacy = "export-legacy", exportLegacyPrivate = "export-legacy-private", reencrypt }
+enum Kind: String { case keygen, encrypt, decrypt, fingerprint, upgrade, exportLegacy = "export-legacy", exportLegacyPrivate = "export-legacy-private", changePassword = "change-password", reencrypt }
 
 struct OperationRequest {
     var id: String
     var kind: Kind
     var input = "", output = "", keyPath = "", publicPath = "", privatePath = ""
     var password = "", confirmation = "", keyText = ""
+    // Change password only: `password` is the current one, `confirmation` repeats this one.
+    var newPassword = ""
     var paste = false
     var contacts: [String] = [], keyPaths: [String] = []
     var replace = false, overwrite = false
@@ -22,7 +24,7 @@ struct OperationRequest {
 
     var json: [String: Any] {
         ["id": id, "kind": kind.rawValue, "input": input, "output": output, "keyPath": keyPath,
-         "publicPath": publicPath, "privatePath": privatePath, "password": password, "confirmation": confirmation,
+         "publicPath": publicPath, "privatePath": privatePath, "password": password, "confirmation": confirmation, "newPassword": newPassword,
          "keyText": keyText, "paste": paste, "contacts": contacts, "keyPaths": keyPaths, "replace": replace,
          "overwrite": overwrite, "signKeyPath": signKeyPath, "unsigned": unsigned, "requireSignature": requireSignature,
          "omitName": omitName, "stage": stage, "legacyConfirmed": legacyConfirmed]

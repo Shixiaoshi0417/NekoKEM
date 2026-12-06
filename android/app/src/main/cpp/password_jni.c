@@ -347,6 +347,56 @@ Java_com_shixiaoshi0417_nekokem_nativecore_NativeBridge_nativeUpdatePrivateKeyFo
 }
 
 /*
+ * Rewrites this device's identity key pair as NKPR v3 protected by the new
+ * password; the keys stay the same.
+ */
+JNIEXPORT jint JNICALL
+Java_com_shixiaoshi0417_nekokem_nativecore_NativeBridge_nativeChangePrivateKeyPassword(
+    JNIEnv *env,
+    jobject bridge,
+    jstring public_key_path,
+    jstring private_key_path,
+    jbyteArray old_password_array,
+    jbyteArray new_password_array)
+{
+    PasswordJniPath public_path = {0};
+    PasswordJniPath private_path = {0};
+    unsigned char *old_password = NULL;
+    unsigned char *new_password = NULL;
+    size_t old_password_len = 0U;
+    size_t new_password_len = 0U;
+    int result;
+
+    (void)bridge;
+    result = password_path_acquire(env, public_key_path, &public_path);
+    if (result == PASSWORD_JNI_SUCCESS) {
+        result = password_path_acquire(env, private_key_path, &private_path);
+    }
+    if (result == PASSWORD_JNI_SUCCESS) {
+        result = password_bytes_copy(env, old_password_array,
+                                     &old_password, &old_password_len);
+    }
+    if (result == PASSWORD_JNI_SUCCESS) {
+        result = password_bytes_copy(env, new_password_array,
+                                     &new_password, &new_password_len);
+    }
+    if (result == PASSWORD_JNI_SUCCESS) {
+        /* Only the app's own key pair is passed here. */
+        result = nekokem_change_private_key_password(
+                     public_path.value, private_path.value, old_password,
+                     old_password_len, new_password, new_password_len,
+                     NEKOKEM_PRIVATE_KEY_LEGACY) == 1
+                     ? PASSWORD_JNI_SUCCESS
+                     : PASSWORD_JNI_CORE_ERROR;
+    }
+    OPENSSL_clear_free(new_password, new_password_len);
+    OPENSSL_clear_free(old_password, old_password_len);
+    password_path_release(env, &private_path);
+    password_path_release(env, &public_path);
+    return (jint)result;
+}
+
+/*
  * Writes this device's private key as NKPR v2 (v1 for a two-component key),
  * which NekoKEM 5.2 and earlier read, protected by the same password.
  */
