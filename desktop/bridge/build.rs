@@ -17,6 +17,18 @@ fn main() {
         windows || linux || macos || ios || ios_simulator,
         "Unsupported desktop bridge target: {target}"
     );
+    // iOS 16 for the SwiftUI app; the legacy UIKit app (ios-legacy) builds with
+    // IPHONEOS_DEPLOYMENT_TARGET=12.2, and Core must not ask for more than that.
+    let ios_minimum = match env::var("IPHONEOS_DEPLOYMENT_TARGET") {
+        Ok(value) if ios || ios_simulator => {
+            assert!(
+                matches!(value.as_str(), "12.2" | "16.0"),
+                "Unsupported IPHONEOS_DEPLOYMENT_TARGET: {value}"
+            );
+            value
+        }
+        _ => "16.0".to_string(),
+    };
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
     let prefix = PathBuf::from(
         env::var("NEKOKEM_OPENSSL_PREFIX")
@@ -54,11 +66,14 @@ fn main() {
             .define("_DARWIN_C_SOURCE", "1");
     } else if ios {
         build
-            .flag("-mios-version-min=16.0")
+            .flag(format!("-mios-version-min={ios_minimum}"))
+            // A call to anything newer than the deployment target fails the build
+            // instead of crashing on an older iPhone.
+            .flag("-Werror=unguarded-availability-new")
             .define("_DARWIN_C_SOURCE", "1");
     } else if ios_simulator {
         build
-            .flag("-mios-simulator-version-min=16.0")
+            .flag(format!("-mios-simulator-version-min={ios_minimum}"))
             .define("_DARWIN_C_SOURCE", "1");
     } else {
         build

@@ -16,6 +16,10 @@ private let quietFill = Color(uiColor: .quaternarySystemFill)
 private let separator = Color(uiColor: .separator)
 #endif
 
+// Here rather than in Model.swift: Identifiable needs iOS 13, and the legacy
+// iOS 12 app (ios-legacy) shares Model.swift without SwiftUI.
+extension Contact: Identifiable {}
+
 // Liquid Glass belongs to the navigation layer: the system draws the sidebar
 // and the toolbar as glass on macOS 26, and the page content stays plain
 // underneath. Earlier systems show the same structure with their own materials.
