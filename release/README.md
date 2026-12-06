@@ -16,7 +16,7 @@ GitHub Actions has four workflow definitions:
   `.deb`/`.rpm`/portable archives/AppImages/Flatpak bundles. Regression suites run in CI. Source checksums, dependency
   versions, compiler hardening, binary imports/protections,
   icons, APK identity/signature and package checksums remain build requirements.
-  Its final job selects the 21 public packages and their `SHA256SUMS.txt` with
+  Its final job selects the 22 public packages and their `SHA256SUMS.txt` with
   `.github/scripts/release_assets.py` and attests each with GitHub build
   provenance (`actions/attest-build-provenance`), binding it to this run, this
   workflow and the built commit. Release never reads or writes an Actions
@@ -149,14 +149,15 @@ From v5.1.0, the desktop packages are the Compose (Windows, Linux) and
 SwiftUI (macOS) apps, and the Windows installer joins them, for 15 packages up
 to v5.2.0. From v6.0.0, releases add an AppImage and a Flatpak bundle for each Linux
 architecture and a Windows EXE installer, for 20 packages; from v6.1.0,
-releases add the unsigned iOS IPA, for 21:
+releases add the unsigned iOS IPA, for 21; the next release adds the
+unsigned iOS 12 legacy IPA, for 22:
 
 | Platform | Public assets |
 |---|---|
 | Android ARM64 | `app-release.apk` |
 | Windows x64 | `NekoKEM-windows-x86_64.zip`, `NekoKEM-Windows-GUI.zip`, `NekoKEM-Windows-GUI.msi`, `NekoKEM-Windows-GUI.exe` |
 | macOS Apple Silicon | `NekoKEM-macos-arm64.tar.gz`, `NekoKEM-macos-arm64-GUI.zip`, `NekoKEM-macos-arm64-GUI.dmg` |
-| iOS / iPadOS arm64 | `NekoKEM-iOS-arm64-unsigned.ipa` |
+| iOS / iPadOS arm64 | `NekoKEM-iOS-arm64-unsigned.ipa`, `NekoKEM-iOS-legacy-arm64-unsigned.ipa` |
 | Linux x86_64 | `NekoKEM-linux-x86_64.tar.gz`, `NekoKEM-linux-x86_64-GUI.deb`, `NekoKEM-linux-x86_64-GUI.rpm`, `NekoKEM-linux-x86_64-GUI.tar.gz`, `NekoKEM-linux-x86_64-GUI.AppImage`, `NekoKEM-linux-x86_64-GUI.flatpak` |
 | Linux ARM64 | `NekoKEM-linux-aarch64.tar.gz`, `NekoKEM-linux-aarch64-GUI.deb`, `NekoKEM-linux-aarch64-GUI.rpm`, `NekoKEM-linux-aarch64-GUI.tar.gz`, `NekoKEM-linux-aarch64-GUI.AppImage`, `NekoKEM-linux-aarch64-GUI.flatpak` |
 
@@ -222,6 +223,15 @@ The IPA is deliberately unsigned, with no provisioning profile or entitlements:
 sideloading tools such as AltStore, SideStore and TrollStore sign it on
 installation. `release_assets.py` checks its source commit, version and that it
 is the unsigned build. See [iOS usage](../ios/README.md).
+
+iOS and iPadOS 12.2 to 15 arm64 (`xcode-27`, deployment target iOS 12.2):
+
+- `NekoKEM-iOS-legacy-arm64-unsigned.ipa`: `Payload/NekoKEM.app` with `build-metadata.json`,
+  the UIKit app in `ios-legacy/Sources` built with `swiftc` against a bridge,
+  Core and OpenSSL built for iOS 12.2.
+
+`release_assets.py` checks its source commit, version, that it is unsigned and
+that it starts at iOS 12.2. See [iOS legacy usage](../ios-legacy/README.md).
 
 Linux x86_64 and ARM64 (Compose Multiplatform, native Ubuntu 24.04 runners), for
 each architecture:
