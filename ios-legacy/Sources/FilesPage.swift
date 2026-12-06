@@ -3,7 +3,7 @@ import UIKit
 /// As on Android: the chosen file with Encrypt and Decrypt, then the private
 /// key that decrypts, then the outcome. Recipients and the password are asked
 /// for over the page. What NekoKEM writes goes to its Documents folder, which
-/// the Files app shows (iOS 13 and newer) and iTunes file sharing lists.
+/// the Files app shows.
 final class FilesController: FormController {
     private var input = ""
     /// Decryption uses the user's own private key unless another is chosen for now.
@@ -168,8 +168,9 @@ final class FilesController: FormController {
         reload()
         let id = jobId
         if store.demo { return }
+        let sent = request
         store.native({ () -> (Outcome, String) in
-            let outcome = try Backend.run(request) { processed, total in
+            let outcome = try Backend.run(sent) { processed, total in
                 DispatchQueue.main.async { [weak self] in
                     guard let self = self, self.busy, self.jobId == id, total > 0 else { return }
                     self.progress = Float(min(processed, total)) / Float(total)

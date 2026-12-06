@@ -95,6 +95,14 @@ def build_release(root, version=VERSION, app_version=VERSION, windows_run=RUN, r
             {'source_sha': SOURCE, 'version': version, 'signed': False, 'sdk_version': '27.1'}),
         'Payload/NekoKEM.app/Info.plist': info})
     write_sums(ios / 'ios-SHA256SUMS.txt', [ios / 'NekoKEM-iOS-arm64-unsigned.ipa'])
+    legacy = root / 'NekoKEM-ios-legacy-arm64'
+    legacy.mkdir()
+    write_zip(legacy / 'NekoKEM-iOS-legacy-arm64-unsigned.ipa', {
+        'Payload/NekoKEM.app/build-metadata.json': json.dumps(
+            {'source_sha': SOURCE, 'version': version, 'signed': False, 'minimum_ios': '12.2'}),
+        'Payload/NekoKEM.app/Info.plist': plistlib.dumps(
+            {'CFBundleShortVersionString': app_version, 'MinimumOSVersion': '12.2'})})
+    write_sums(legacy / 'ios-legacy-SHA256SUMS.txt', [legacy / 'NekoKEM-iOS-legacy-arm64-unsigned.ipa'])
     windows = root / 'NekoKEM-windows-x86_64'
     windows.mkdir()
     windows_metadata = json.dumps({'source_sha': SOURCE, 'run_id': windows_run,
@@ -221,6 +229,24 @@ class ReleaseAssetTests(unittest.TestCase):
                                 'Payload/NekoKEM.app/Info.plist':
                                     plistlib.dumps({'CFBundleShortVersionString': VERSION})})
                 write_sums(ipa.parent / 'ios-SHA256SUMS.txt', [ipa])
+                with self.assertRaises(assets.ReleaseError):
+                    self.verify()
+
+    def test_ios_legacy_package_must_be_the_unsigned_iOS_12_build_of_this_source(self):
+        good = {'source_sha': SOURCE, 'version': VERSION, 'signed': False, 'minimum_ios': '12.2'}
+        plist = {'CFBundleShortVersionString': VERSION, 'MinimumOSVersion': '12.2'}
+        for label, record, info in (('signed', {**good, 'signed': True}, plist),
+                                    ('source', {**good, 'source_sha': 'b' * 40}, plist),
+                                    ('version', {**good, 'version': '4.1.0'}, plist),
+                                    ('minimum', {**good, 'minimum_ios': '16.0'}, plist),
+                                    ('plist minimum', good, {**plist, 'MinimumOSVersion': '16.0'})):
+            with self.subTest(label):
+                shutil.rmtree(self.artifacts, ignore_errors=True)
+                build_release(self.artifacts)
+                ipa = self.artifacts / 'NekoKEM-ios-legacy-arm64/NekoKEM-iOS-legacy-arm64-unsigned.ipa'
+                write_zip(ipa, {'Payload/NekoKEM.app/build-metadata.json': json.dumps(record),
+                                'Payload/NekoKEM.app/Info.plist': plistlib.dumps(info)})
+                write_sums(ipa.parent / 'ios-legacy-SHA256SUMS.txt', [ipa])
                 with self.assertRaises(assets.ReleaseError):
                     self.verify()
 

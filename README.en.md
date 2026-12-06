@@ -287,7 +287,7 @@ The macOS file layer preserves strict ownership, permissions, symbolic-link and 
 
 ## iOS unsigned IPA
 
-The iOS app shares the SwiftUI interface, the Rust bridge and the C17 Core with the macOS GUI, and shows Files, Keys, Contacts and Settings as four tabs on iPhone and iPad (`arm64`, iOS 16 or newer). The release package `NekoKEM-iOS-arm64-unsigned.ipa` is unsigned: install it with a sideloading tool such as AltStore, SideStore or TrollStore. TrollStore installs it permanently; an app re-signed with a free Apple ID usually needs renewing every 7 days. The iOS app does not check for updates in the background; Settings opens the release page. See the [iOS guide](ios/README.md) for building, file locations and installation.
+The iOS app shares the SwiftUI interface, the Rust bridge and the C17 Core with the macOS GUI, and shows Files, Keys, Contacts and Settings as four tabs on iPhone and iPad (`arm64`, iOS 16 or newer). The release package `NekoKEM-iOS-arm64-unsigned.ipa` is unsigned: install it with a sideloading tool such as AltStore, SideStore or TrollStore. TrollStore installs it permanently; an app re-signed with a free Apple ID usually needs renewing every 7 days. The iOS app does not check for updates in the background; Settings opens the release page. See the [iOS guide](ios/README.md) for building, file locations and installation. Devices on iOS 12.2 to 15 use the legacy `NekoKEM-iOS-legacy-arm64-unsigned.ipa`, a UIKit app with the core features for encryption, decryption, keys, contacts and settings; see the [iOS legacy guide](ios-legacy/README.md).
 
 ## Linux GUI
 

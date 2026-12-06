@@ -33,8 +33,11 @@ struct FormSection {
     var footer: String?
     var footerColor: UIColor?
     var rows: [Row]
-    init(_ header: String? = nil, footer: String? = nil, footerColor: UIColor? = nil, _ rows: [Row]) {
+    init(_ header: String, footer: String? = nil, footerColor: UIColor? = nil, _ rows: [Row]) {
         self.header = header; self.footer = footer; self.footerColor = footerColor; self.rows = rows
+    }
+    init(footer: String? = nil, footerColor: UIColor? = nil, _ rows: [Row]) {
+        self.footer = footer; self.footerColor = footerColor; self.rows = rows
     }
 }
 

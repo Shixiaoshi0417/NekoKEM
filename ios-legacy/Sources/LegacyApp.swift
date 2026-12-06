@@ -66,19 +66,19 @@ final class Tabs: UITabBarController {
         case "recipients":
             open(0); files.showDemo("files")
             Store.shared.selected = ["alice"]
-            files.presentInNavigation(RecipientsController { _ in })
+            presentInNavigation(RecipientsController { _ in })
         case "password":
             open(0); files.showDemo("files")
-            files.presentInNavigation(PasswordController(keyPath: Store.shared.signKeyPath, actionTitle: Store.shared.t("encryptAction")) { _, _ in })
+            presentInNavigation(PasswordController(keyPath: Store.shared.signKeyPath, actionTitle: Store.shared.t("encryptAction")) { _, _ in })
         case "keys": open(1)
         case "keys-generate":
             let generate = GenerateController()
             open(1, generate); generate.showDemo()
         case "keys-change-password": open(1, ChangePasswordController())
-        case "fingerprint": open(1); keys.presentInNavigation(QrController(fingerprint: Demo.fingerprint(9)))
+        case "fingerprint": open(1); presentInNavigation(QrController(fingerprint: Demo.fingerprint(9)))
         case "contacts": open(2)
         case "contact-detail": open(2, ContactController(id: "bob"))
-        case "contact-add": open(2); contacts.presentInNavigation(AddContactController())
+        case "contact-add": open(2); presentInNavigation(AddContactController())
         case "settings": open(3)
         default: break
         }
