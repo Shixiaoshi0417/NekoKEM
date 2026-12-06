@@ -62,7 +62,7 @@ struct Outcome {
     }
 }
 
-struct Contact: Identifiable, Equatable {
+struct Contact: Equatable {
     var id: String
     var fingerprint: String
     var name: String

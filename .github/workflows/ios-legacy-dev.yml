@@ -1,0 +1,72 @@
+# Temporary: runs only the legacy iOS job on pushes to the feature branch while it is built.
+name: iOS legacy (dev)
+on:
+  push:
+    branches: [feat/ios-legacy-ipa]
+permissions:
+  contents: read
+jobs:
+  ios-legacy:
+    name: iOS 12 legacy unsigned IPA, simulator self-test and screenshots
+    # Same runner as the iOS 16 app: current Xcode still builds for iOS 12.2.
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.16'
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.99.0
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - name: Select an Xcode with the iOS 27.1 SDK or newer
+        run: echo "DEVELOPER_DIR=$(bash ios/scripts/select-xcode.sh)" >> "$GITHUB_ENV"
+      - name: Identify the Apple compiler and iOS SDKs
+        id: compiler
+        run: |
+          set -Eeuo pipefail
+          test "$(uname -m)" = arm64
+          identity=$({ xcrun clang --version; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk iphonesimulator --show-sdk-version; } | shasum -a 256 | cut -d ' ' -f 1)
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          xcrun swift --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/ios-legacy-openssl
+            ${{ runner.temp }}/ios-legacy-simulator-openssl
+          key: ios-legacy-arm64-openssl-4.1.1-${{ steps.compiler.outputs.identity }}-${{ hashFiles('ios/scripts/build-openssl.sh') }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: desktop/bridge -> target/ios-legacy
+          cache-on-failure: true
+      - name: Build the pinned native static dependency for iOS 12.2 devices and the simulator
+        run: |
+          set -Eeuo pipefail
+          bash ios/scripts/build-openssl.sh "$RUNNER_TEMP/ios-legacy-openssl" device 12.2
+          bash ios/scripts/build-openssl.sh "$RUNNER_TEMP/ios-legacy-simulator-openssl" simulator 12.2
+      - name: Build the unsigned legacy IPA
+        env:
+          NEKOKEM_SOURCE_SHA: ${{ github.sha }}
+        run: NEKOKEM_OPENSSL_PREFIX="$RUNNER_TEMP/ios-legacy-openssl" bash ios/scripts/build-ipa.sh "$RUNNER_TEMP/ios-legacy" device legacy
+      - name: Build the legacy app for the simulator
+        env:
+          NEKOKEM_SOURCE_SHA: ${{ github.sha }}
+        run: NEKOKEM_OPENSSL_PREFIX="$RUNNER_TEMP/ios-legacy-simulator-openssl" bash ios/scripts/build-ipa.sh "$RUNNER_TEMP/ios-legacy-simulator" simulator legacy
+      - name: Run the bridge self-test and capture every page on a 4.7-inch iPhone simulator
+        run: bash ios-legacy/scripts/simulator-check.sh "$RUNNER_TEMP/ios-legacy-simulator/NekoKEM.app" "$RUNNER_TEMP/ios-legacy-screens"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NekoKEM-ios-legacy-arm64
+          path: |
+            ${{ runner.temp }}/ios-legacy/NekoKEM-iOS-legacy-arm64-unsigned.ipa
+            ${{ runner.temp }}/ios-legacy/ios-legacy-SHA256SUMS.txt
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-legacy-screens
+          path: ${{ runner.temp }}/ios-legacy-screens
+          retention-days: 14
+
