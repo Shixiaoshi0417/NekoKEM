@@ -58,6 +58,9 @@ pub enum Kind {
     ExportLegacy,
     // The user's private key in the format NekoKEM 5.2 and earlier read.
     ExportLegacyPrivate,
+    // An encrypted file opened with `sign_key_path` and encrypted again for
+    // the recipients, signed with the same key unless `unsigned`.
+    Reencrypt,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -818,6 +821,19 @@ struct VerifyPolicy {
     trusted_signer_count: usize,
     signer_public_key_output_path: *const c_char,
 }
+const REENCRYPT_UNSIGNED: u32 = 0x1;
+const REENCRYPT_LEGACY_PRIVATE_KEY: u32 = 0x2;
+const REENCRYPT_DROP_NAME: u32 = 0x4;
+#[repr(C)]
+struct ReencryptOptions {
+    struct_size: usize,
+    flags: u32,
+    private_key_path: *const c_char,
+    password: *const u8,
+    password_len: usize,
+    policy: *const VerifyPolicy,
+    work_directory: *const c_char,
+}
 const ORIGINAL_NAME_SIZE: usize = 1017;
 #[repr(C)]
 struct VerifyResult {
@@ -860,6 +876,17 @@ extern "C" {
         length: usize,
         policy: *const VerifyPolicy,
         result: *mut VerifyResult,
+        callback: Option<Progress>,
+        data: *mut c_void,
+    ) -> c_int;
+    fn nekokem_reencrypt_file_with_progress(
+        input: *const c_char,
+        output: *const c_char,
+        keys: *const *const c_char,
+        count: usize,
+        options: *const ReencryptOptions,
+        verified: *mut VerifyResult,
+        written: *mut EncryptResult,
         callback: Option<Progress>,
         data: *mut c_void,
     ) -> c_int;
@@ -1069,6 +1096,38 @@ pub fn save_language(value: &str) -> Result<String, Failure> {
     }
     Ok(language())
 }
+// Core's report on a file it opened; `signer_output` holds a v5 signer's key.
+fn signature_of(
+    verified: &VerifyResult,
+    signers: &[(String, Staged)],
+    signer_output: Option<&Staged>,
+) -> Signature {
+    match verified.signature_status {
+        1 => Signature {
+            status: "trusted",
+            fingerprint: Some(fingerprint_text(&verified.signer_fingerprint)),
+            contact: signers
+                .get(verified.trusted_signer_index)
+                .map(|(id, _)| id.clone()),
+            signer_key: None,
+        },
+        // A public key, not a secret: offered for saving as a contact.
+        2 => Signature {
+            status: "untrusted",
+            fingerprint: Some(fingerprint_text(&verified.signer_fingerprint)),
+            contact: None,
+            signer_key: signer_output
+                .and_then(Staged::path)
+                .and_then(crate::contacts::read_public_key),
+        },
+        _ => Signature {
+            status: "unsigned",
+            fingerprint: None,
+            contact: None,
+            signer_key: None,
+        },
+    }
+}
 pub struct Staged(*mut c_char);
 impl Staged {
     pub fn new(text: &str) -> Result<Self, Failure> {
@@ -1172,13 +1231,17 @@ pub fn execute<F: Fn(u64, u64)>(
         return Err(Failure::new("password-limit"));
     }
     // Encryption may add one key file (the user's own public key) before the contacts.
+    let encrypting = matches!(request.kind, Kind::Encrypt | Kind::Reencrypt);
+    if request.kind == Kind::Reencrypt && (request.paste || !request.key_text.is_empty()) {
+        return Err(Failure::new("invalid-request"));
+    }
     if !request.contacts.is_empty()
-        && (request.kind != Kind::Encrypt || request.paste || !request.key_text.is_empty())
+        && (!encrypting || request.paste || !request.key_text.is_empty())
     {
         return Err(Failure::new("invalid-request"));
     }
     if !request.key_paths.is_empty()
-        && (request.kind != Kind::Encrypt || request.paste || !request.key_text.is_empty())
+        && (!encrypting || request.paste || !request.key_text.is_empty())
     {
         return Err(Failure::new("invalid-request"));
     }
@@ -1189,8 +1252,10 @@ pub fn execute<F: Fn(u64, u64)>(
         return Err(Failure::new("invalid-request"));
     }
     if request.stage
-        && (!matches!(request.kind, Kind::Encrypt | Kind::Decrypt)
-            || !request.output.is_empty()
+        && (!matches!(
+            request.kind,
+            Kind::Encrypt | Kind::Decrypt | Kind::Reencrypt
+        ) || !request.output.is_empty()
             || request.overwrite)
     {
         return Err(Failure::new("invalid-request"));
@@ -1202,15 +1267,20 @@ pub fn execute<F: Fn(u64, u64)>(
     if request.overwrite
         && !matches!(
             request.kind,
-            Kind::Encrypt | Kind::Decrypt | Kind::ExportLegacy | Kind::ExportLegacyPrivate
+            Kind::Encrypt
+                | Kind::Decrypt
+                | Kind::Reencrypt
+                | Kind::ExportLegacy
+                | Kind::ExportLegacyPrivate
         )
     {
         return Err(Failure::new("invalid-request"));
     }
-    if (request.kind != Kind::Encrypt && (request.unsigned || !request.sign_key_path.is_empty()))
+    // Re-encryption always opens the file with sign_key_path, signed or not.
+    if (!encrypting && (request.unsigned || !request.sign_key_path.is_empty()))
         || (request.kind == Kind::Encrypt && request.unsigned && !request.sign_key_path.is_empty())
-        || (request.require_signature && request.kind != Kind::Decrypt)
-        || (request.omit_name && request.kind != Kind::Encrypt)
+        || (request.require_signature && !matches!(request.kind, Kind::Decrypt | Kind::Reencrypt))
+        || (request.omit_name && !encrypting)
     {
         return Err(Failure::new("invalid-request"));
     }
@@ -1444,8 +1514,8 @@ pub fn execute<F: Fn(u64, u64)>(
             .to_owned(),
         None => request.output.clone(),
     };
-    let signing = request.kind == Kind::Encrypt && !request.unsigned;
-    if signing {
+    let signing = encrypting && !request.unsigned;
+    if signing || request.kind == Kind::Reencrypt {
         // Signing never silently falls back to an unsigned file.
         if request.sign_key_path.is_empty() {
             return Err(Failure::new("sign-key-missing"));
@@ -1463,7 +1533,7 @@ pub fn execute<F: Fn(u64, u64)>(
     // Core refuses an output that is the key in use; this names the reason.
     if matches!(
         request.kind,
-        Kind::Encrypt | Kind::Decrypt | Kind::ExportLegacy
+        Kind::Encrypt | Kind::Decrypt | Kind::Reencrypt | Kind::ExportLegacy
     ) && !request.key_path.is_empty()
         && !request.paste
         && same_file(&path(&target)?, &path(&request.key_path)?) == Some(true)
@@ -1515,13 +1585,20 @@ pub fn execute<F: Fn(u64, u64)>(
     // that is missing or fails Core's check is left out: that only makes the
     // reported status weaker, never stronger.
     let mut signers = Vec::new();
-    if request.kind == Kind::Decrypt {
+    if matches!(request.kind, Kind::Decrypt | Kind::Reencrypt) {
         if let Ok(store) = crate::contacts::Store::open() {
             signers = store.signers();
         }
     }
     let mut signer_output = if request.kind == Kind::Decrypt {
         Some(Staged::output()?)
+    } else {
+        None
+    };
+    // Re-encryption: a private directory that holds the decrypted data while
+    // Core works; Core removes its file, and closing removes the directory.
+    let mut work = if request.kind == Kind::Reencrypt {
+        Some(Staged::file_output()?)
     } else {
         None
     };
@@ -1554,7 +1631,7 @@ pub fn execute<F: Fn(u64, u64)>(
         // A competing writer may create the target after the preflight check.
         // Core's thread-local mode makes the actual commit atomically create-only.
         let output_mode = OutputMode::new(!request.overwrite);
-        let sign_key = if signing {
+        let sign_key = if signing || request.kind == Kind::Reencrypt {
             Some(path(&request.sign_key_path)?)
         } else {
             None
@@ -1562,7 +1639,7 @@ pub fn execute<F: Fn(u64, u64)>(
         // The private key this operation opens, and the saved public key when
         // it is the user's own: only then may it be NKPR v1/v2.
         let opened = match request.kind {
-            Kind::Encrypt => sign_key.clone(),
+            Kind::Encrypt | Kind::Reencrypt => sign_key.clone(),
             Kind::Decrypt => keys.first().cloned(),
             _ => None,
         };
@@ -1670,6 +1747,68 @@ pub fn execute<F: Fn(u64, u64)>(
                         data,
                     )
                 }
+                Kind::Reencrypt => {
+                    let pointers: Vec<*const c_char> =
+                        keys.iter().map(|key| key.as_ptr()).collect();
+                    let directory = work
+                        .as_ref()
+                        .and_then(Staged::path)
+                        .and_then(|file| file.to_str().ok())
+                        .and_then(|file| std::path::Path::new(file).parent())
+                        .and_then(|parent| parent.to_str())
+                        .and_then(|parent| CString::new(parent).ok())
+                        .ok_or_else(|| Failure::new("internal"))?;
+                    let policy = VerifyPolicy {
+                        struct_size: std::mem::size_of::<VerifyPolicy>(),
+                        flags: if request.require_signature {
+                            VERIFY_REQUIRE_SIGNATURE
+                        } else {
+                            0
+                        },
+                        trusted_signer_paths: if signer_paths.is_empty() {
+                            std::ptr::null()
+                        } else {
+                            signer_paths.as_ptr()
+                        },
+                        trusted_signer_count: signer_paths.len(),
+                        signer_public_key_output_path: std::ptr::null(),
+                    };
+                    let options = ReencryptOptions {
+                        struct_size: std::mem::size_of::<ReencryptOptions>(),
+                        // As for encryption: only the user's own key may be NKPR v1/v2.
+                        flags: (if own.is_some() {
+                            REENCRYPT_LEGACY_PRIVATE_KEY
+                        } else {
+                            0
+                        }) | (if request.unsigned {
+                            REENCRYPT_UNSIGNED
+                        } else {
+                            0
+                        }) | if request.omit_name {
+                            REENCRYPT_DROP_NAME
+                        } else {
+                            0
+                        },
+                        private_key_path: sign_key
+                            .as_ref()
+                            .map_or(std::ptr::null(), |key| key.as_ptr()),
+                        password: request.password.as_ptr(),
+                        password_len: request.password.len(),
+                        policy: &policy,
+                        work_directory: directory.as_ptr(),
+                    };
+                    nekokem_reencrypt_file_with_progress(
+                        input.as_ptr(),
+                        output.as_ptr(),
+                        pointers.as_ptr(),
+                        pointers.len(),
+                        &options,
+                        &mut verified,
+                        &mut written,
+                        Some(progress::<F>),
+                        data,
+                    )
+                }
                 Kind::ExportLegacy => {
                     nekokem_export_legacy_public_key(keys[0].as_ptr(), output.as_ptr())
                 }
@@ -1710,35 +1849,14 @@ pub fn execute<F: Fn(u64, u64)>(
         };
         match request.kind {
             Kind::Encrypt => outcome.format = Some(written.format_version),
+            Kind::Reencrypt => {
+                outcome.format = Some(written.format_version);
+                outcome.signature = Some(signature_of(&verified, &signers, None));
+            }
             Kind::Decrypt => {
                 outcome.format = Some(verified.format_version);
                 outcome.original_name = original_name_text(&verified.original_name);
-                outcome.signature = Some(match verified.signature_status {
-                    1 => Signature {
-                        status: "trusted",
-                        fingerprint: Some(fingerprint_text(&verified.signer_fingerprint)),
-                        contact: signers
-                            .get(verified.trusted_signer_index)
-                            .map(|(id, _)| id.clone()),
-                        signer_key: None,
-                    },
-                    // A public key, not a secret: offered for saving as a contact.
-                    2 => Signature {
-                        status: "untrusted",
-                        fingerprint: Some(fingerprint_text(&verified.signer_fingerprint)),
-                        contact: None,
-                        signer_key: signer_output
-                            .as_ref()
-                            .and_then(Staged::path)
-                            .and_then(crate::contacts::read_public_key),
-                    },
-                    _ => Signature {
-                        status: "unsigned",
-                        fingerprint: None,
-                        contact: None,
-                        signer_key: None,
-                    },
-                });
+                outcome.signature = Some(signature_of(&verified, &signers, signer_output.as_ref()));
             }
             _ => {}
         }
@@ -1752,6 +1870,9 @@ pub fn execute<F: Fn(u64, u64)>(
         cleaned &= stage.close();
     }
     if let Some(stage) = signer_output.as_mut() {
+        cleaned &= stage.close();
+    }
+    if let Some(stage) = work.as_mut() {
         cleaned &= stage.close();
     }
     if !cleaned {
@@ -2907,6 +3028,149 @@ mod tests {
             (outcome.fingerprint, outcome.can_verify),
             (Some(legacy), Some(false))
         );
+        assert_eq!(staging_entries(), staged);
+    }
+    #[test]
+    fn reencryption_opens_with_one_key_and_writes_for_another() {
+        let _serial = STAGING_TESTS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        use crate::contacts::{tests as contact, Source, Store};
+        struct Override;
+        impl Drop for Override {
+            fn drop(&mut self) {
+                *contact::DIRECTORY
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = None;
+            }
+        }
+        let keys = contact::Directory::new();
+        let contacts = keys.private("contacts");
+        *contact::DIRECTORY
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(contacts.0.to_str().unwrap().into());
+        let _override = Override;
+        let ((alice, alice_private, _), (bob, bob_private, _), (carol, carol_private, _)) = {
+            let _core = contact::core_lock();
+            (
+                contact::keypair(&keys, "alice", "public-test-alice"),
+                contact::keypair(&keys, "bob", "public-test-bob"),
+                contact::keypair(&keys, "carol", "public-test-carol"),
+            )
+        };
+        let alice_id = {
+            let _core = contact::core_lock();
+            Store::open()
+                .unwrap()
+                .save(Source::Path(&alice), "Alice")
+                .unwrap()
+                .id
+        };
+        let carol_id = {
+            let _core = contact::core_lock();
+            Store::open()
+                .unwrap()
+                .save(Source::Path(&carol), "Carol")
+                .unwrap()
+                .id
+        };
+        let data: Vec<u8> = (0..150000).map(|i| (i % 241) as u8).collect();
+        fs::write(keys.file("plain"), &data).unwrap();
+        let staged = staging_entries();
+        let backend = Arc::new(Backend::default());
+        let mut r = request(Kind::Encrypt);
+        r.input = keys.file("plain");
+        r.output = keys.file("for-bob.nkem");
+        r.key_path = bob.clone();
+        r.unsigned = false;
+        r.sign_key_path = alice_private.clone();
+        r.password = Zeroizing::new("public-test-alice".into());
+        run(&backend, r).unwrap();
+        let reencrypt = |output: &str| {
+            let mut r = request(Kind::Reencrypt);
+            r.input = keys.file("for-bob.nkem");
+            r.output = keys.file(output);
+            r.contacts = vec![carol_id.clone()];
+            r.sign_key_path = bob_private.clone();
+            r.password = Zeroizing::new("public-test-bob".into());
+            r
+        };
+        let decrypt = |input: &str, output: &str, key: &str, password: &str| {
+            let mut r = request(Kind::Decrypt);
+            r.input = keys.file(input);
+            r.output = keys.file(output);
+            r.key_path = key.into();
+            r.password = Zeroizing::new(password.into());
+            r
+        };
+
+        // Opening always needs the key and its password; nothing is written otherwise.
+        let mut r = reencrypt("bad.nkem");
+        r.password = Zeroizing::new(String::new());
+        assert_eq!(run(&backend, r).err().unwrap().code, "password-empty");
+        let mut r = reencrypt("bad.nkem");
+        r.sign_key_path = String::new();
+        assert_eq!(run(&backend, r).err().unwrap().code, "sign-key-missing");
+        let mut r = reencrypt("bad.nkem");
+        r.unsigned = true;
+        r.sign_key_path = String::new();
+        assert_eq!(run(&backend, r).err().unwrap().code, "sign-key-missing");
+        let mut r = reencrypt("bad.nkem");
+        r.password = Zeroizing::new("wrong".into());
+        assert_eq!(run(&backend, r).err().unwrap().code, "core-error");
+        let mut r = reencrypt("bad.nkem");
+        r.sign_key_path = carol_private.clone();
+        r.password = Zeroizing::new("public-test-carol".into());
+        assert_eq!(run(&backend, r).err().unwrap().code, "core-error");
+        let mut r = reencrypt("bad.nkem");
+        r.output = bob_private.clone();
+        assert_eq!(run(&backend, r).err().unwrap().code, "output-is-key");
+        let mut r = reencrypt("bad.nkem");
+        r.paste = true;
+        assert_eq!(run(&backend, r).err().unwrap().code, "invalid-request");
+        assert!(fs::metadata(keys.file("bad.nkem")).is_err());
+
+        // Core reports who signed the input, and the new file is signed by Bob for Carol.
+        let outcome = run(&backend, reencrypt("for-carol.nkem")).unwrap();
+        assert_eq!(outcome.format, Some(5));
+        let signature = outcome.signature.unwrap();
+        assert_eq!(
+            (signature.status, signature.contact.as_deref()),
+            ("trusted", Some(alice_id.as_str()))
+        );
+        let outcome = run(
+            &backend,
+            decrypt(
+                "for-carol.nkem",
+                "carol.out",
+                &carol_private,
+                "public-test-carol",
+            ),
+        )
+        .unwrap();
+        assert_eq!(fs::read(keys.file("carol.out")).unwrap(), data);
+        assert_eq!(outcome.signature.unwrap().status, "untrusted");
+        assert_eq!(outcome.original_name.as_deref(), Some("plain"));
+        assert_eq!(
+            run(
+                &backend,
+                decrypt("for-carol.nkem", "bob.out", &bob_private, "public-test-bob"),
+            )
+            .err()
+            .unwrap()
+            .code,
+            "core-error"
+        );
+
+        // Unsigned, without the name, staged for saving later.
+        let mut r = reencrypt("");
+        r.output = String::new();
+        r.stage = true;
+        r.unsigned = true;
+        r.omit_name = true;
+        let outcome = run(&backend, r).unwrap();
+        assert_eq!((outcome.format, outcome.output), (Some(3), None));
+        assert!(backend.discard_output());
         assert_eq!(staging_entries(), staged);
     }
     #[test]
