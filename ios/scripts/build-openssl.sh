@@ -4,8 +4,8 @@
 #   build-openssl.sh <prefix> device|simulator
 set -Eeuo pipefail
 
-readonly OPENSSL_VERSION=4.1.0
-readonly OPENSSL_SHA256=50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
+readonly OPENSSL_VERSION=4.1.1
+readonly OPENSSL_SHA256=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
 readonly MINIMUM_IOS=16.0
 if [[ $# != 2 || ( $2 != device && $2 != simulator ) || $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
     printf 'Usage: %s <prefix> device|simulator (native macOS arm64 only)\n' "$0" >&2
@@ -37,8 +37,8 @@ import json
 from pathlib import Path
 import sys
 Path(sys.argv[1]).write_text(json.dumps({
-    'openssl_version': '4.1.0',
-    'openssl_source_sha256': '50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd',
+    'openssl_version': '4.1.1',
+    'openssl_source_sha256': 'cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62',
     'target': sys.argv[5], 'minimum_ios': '16.0',
     'compiler': sys.argv[2], 'sdk': sys.argv[3], 'sdk_version': sys.argv[4],
     'configure': ['no-shared', 'no-module', 'no-dso', 'no-tests', 'no-apps',
@@ -78,7 +78,7 @@ import sys
 prefix, platform = Path(sys.argv[1]), sys.argv[2]
 for name in ['lib/libcrypto.a', 'include/openssl/evp.h', 'LICENSE.txt']:
     assert (prefix/name).is_file() and (prefix/name).stat().st_size, name
-assert re.search(r'^#\s*define OPENSSL_VERSION_STR "4\.1\.0"',
+assert re.search(r'^#\s*define OPENSSL_VERSION_STR "4\.1\.1"',
                  (prefix/'include/openssl/opensslv.h').read_text(), re.M)
 arches = subprocess.check_output(['xcrun', 'lipo', '-archs', str(prefix/'lib/libcrypto.a')], text=True).strip()
 assert arches == 'arm64', f'OpenSSL is not arm64: {arches}'
@@ -87,5 +87,5 @@ loads = subprocess.check_output(['xcrun', 'otool', '-l', str(prefix/'lib/libcryp
 platforms = set(re.findall(r'^\s*platform (\S+)$', loads, re.M))
 expected = {'device': {'2', 'IOS'}, 'simulator': {'7', 'IOSSIMULATOR'}}[platform]
 assert platforms and platforms <= expected, f'OpenSSL objects are for platform {platforms}'
-print(f'Pinned static OpenSSL 4.1.0 arm64 for the iOS {platform} verified')
+print(f'Pinned static OpenSSL 4.1.1 arm64 for the iOS {platform} verified')
 PY
