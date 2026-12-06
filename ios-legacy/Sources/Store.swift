@@ -15,6 +15,8 @@ final class Store {
     private(set) var loaded = false
     private(set) var startFailure: String?
     private var stored = DesktopPreferences()
+    /// Saves run one after another, so the last change is the one kept.
+    private let saves = DispatchQueue(label: "NekoKEM preferences")
     /// The user's own encrypted private key: it signs and, unless another is chosen, decrypts.
     var signKeyPath: String { stored.signKeyPath }
     var ownPublicKey: String { stored.publicKeyPath }
@@ -75,7 +77,7 @@ final class Store {
         notify()
         guard !demo else { return }
         let value = stored
-        native({ try Backend.save(value) }) { _ in }
+        saves.async { try? Backend.save(value) }
     }
 
     func setSignKey(_ path: String) { stored.signKeyPath = path; storePreferences() }

@@ -2,7 +2,6 @@ import UIKit
 
 /// As on Android: the user's own keys, then one row for each key task.
 final class KeysController: FormController {
-    private var fingerprint: String?
     private var failure: String?
     private var working = false
 
@@ -25,7 +24,7 @@ final class KeysController: FormController {
             },
             .action(store.t("myPublicKey"), own.isEmpty ? store.t("notSet") : AppFiles.display(own), enabled: editable) { [weak self] in
                 guard let self = self else { return }
-                FilePicker.open(from: self, keep: true) { path in if let path = path { self.fingerprint = nil; self.store.setOwnPublicKey(path) } }
+                FilePicker.open(from: self, keep: true) { path in if let path = path { self.store.setOwnPublicKey(path) } }
             },
         ]
         if !own.isEmpty {
@@ -43,9 +42,9 @@ final class KeysController: FormController {
         return sections
     }
 
-    /// The fingerprint comes from Core, which reads the key file.
+    /// The fingerprint comes from Core, which reads the key file each time:
+    /// new keys can replace the old ones at the same path.
     private func showFingerprint(_ path: String) {
-        if let fingerprint = fingerprint { presentInNavigation(QrController(fingerprint: fingerprint)); return }
         if store.demo { presentInNavigation(QrController(fingerprint: Demo.fingerprint(9))); return }
         working = true; failure = nil
         reload()
@@ -57,7 +56,6 @@ final class KeysController: FormController {
             switch outcome {
             case .success(let value):
                 if let fingerprint = value.fingerprint, FingerprintCode.isFingerprint(fingerprint) {
-                    self.fingerprint = fingerprint
                     self.presentInNavigation(QrController(fingerprint: fingerprint))
                 } else { self.failure = "public-key-invalid" }
             case .failure(let error): self.failure = self.store.code(error)
@@ -118,8 +116,9 @@ class KeyTaskController: FormController {
         password = ""; confirmation = ""
         reload()
         if store.demo { return }
-        store.native({ try Backend.run(request) { _, _ in } }) { [weak self] outcome in
-            guard let self = self else { return }
+        // The page is held until the operation ends, so a new key pair still becomes
+        // the user's own and Keychain still gets the new password after Back.
+        store.native({ try Backend.run(request) { _, _ in } }) { outcome in
             self.busy = false
             switch outcome {
             case .success(let value):
