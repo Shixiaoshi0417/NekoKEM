@@ -7,11 +7,12 @@ import UIKit
 
 /// The key tasks, each its own page under the Keys tab, as on Android.
 enum KeyRoute: Hashable, CaseIterable {
-    case generate, upgrade, export, fingerprint
+    case generate, password, upgrade, export, fingerprint
 
     var key: String {
         switch self {
         case .generate: return "keygen"
+        case .password: return "changePassword"
         case .upgrade: return "upgradeKey"
         case .export: return "exportOlder"
         case .fingerprint: return "fingerprint"
@@ -20,6 +21,7 @@ enum KeyRoute: Hashable, CaseIterable {
     var symbol: String {
         switch self {
         case .generate: return "key"
+        case .password: return "lock.rotation"
         case .upgrade: return "arrow.up.circle"
         case .export: return "clock.arrow.circlepath"
         case .fingerprint: return "checkmark.shield"
@@ -33,6 +35,7 @@ extension AppState {
         switch route {
         case .fingerprint: switchTo(.fingerprint)
         case .generate: switchTo(.keygen); changeKeyMode(.generate)
+        case .password: switchTo(.keygen); changeKeyMode(.password)
         case .upgrade: switchTo(.keygen); changeKeyMode(.upgrade)
         case .export: switchTo(.keygen); changeKeyMode(.export)
         }
@@ -414,12 +417,15 @@ private struct KeyTaskPage: View {
             switch route {
             case .fingerprint: fingerprint
             case .export: export
-            case .generate, .upgrade: keyPair
+            case .generate, .password, .upgrade: keyPair
             }
             if state.passwordRequired {
                 Section {
-                    SecretRow(state: state, label: state.t("password"), name: "password", text: $state.password)
-                    if route == .generate {
+                    SecretRow(state: state, label: state.t(route == .password ? "currentPassword" : "password"), name: "password", text: $state.password)
+                    if route == .password {
+                        SecretRow(state: state, label: state.t("newPassword"), name: "newPassword", text: $state.newPassword)
+                    }
+                    if route == .generate || route == .password {
                         SecretRow(state: state, label: state.t("confirmation"), name: "confirmation", text: $state.confirmation)
                     }
                     KeychainRows(state: state)
@@ -439,9 +445,10 @@ private struct KeyTaskPage: View {
 
     @ViewBuilder private var keyPair: some View {
         let upgrade = route == .upgrade
+        let existing = upgrade || route == .password
         Section {
-            PathRow(state: state, field: .publicPath, label: state.t(upgrade ? "publicKey" : "publicPath"))
-            PathRow(state: state, field: .privatePath, label: state.t(upgrade ? "privateKey" : "privatePath"))
+            PathRow(state: state, field: .publicPath, label: state.t(existing ? "publicKey" : "publicPath"))
+            PathRow(state: state, field: .privatePath, label: state.t(existing ? "privateKey" : "privatePath"))
         }
         if state.replaceOffered {
             Section {
@@ -496,6 +503,7 @@ private struct KeyTaskPage: View {
         switch route {
         case .fingerprint: return state.t("fingerprint")
         case .upgrade: return state.t("upgradeKey")
+        case .password: return state.t("changePassword")
         case .export: return state.t(state.exportPrivate ? "exportLegacyPrivate" : "exportLegacy")
         case .generate: return state.t(state.replace ? "replaceKeysAction" : "keygen")
         }

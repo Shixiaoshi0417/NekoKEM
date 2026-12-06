@@ -76,14 +76,14 @@ jobs:
         id: openssl-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/openssl-4.1.0
-          key: fuzz-openssl-4.1.0-${{ steps.compiler.outputs.identity }}-${{ hashFiles('.github/workflows/fuzz.yml') }}
+          path: ${{ runner.temp }}/openssl-4.1.1
+          key: fuzz-openssl-4.1.1-${{ steps.compiler.outputs.identity }}-${{ hashFiles('.github/workflows/fuzz.yml') }}
 
-      - name: Build OpenSSL 4.1.0
+      - name: Build OpenSSL 4.1.1
         if: steps.openssl-cache.outputs.cache-hit != 'true'
         env:
-          OPENSSL_VERSION: "4.1.0"
-          OPENSSL_SHA256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd
+          OPENSSL_VERSION: "4.1.1"
+          OPENSSL_SHA256: cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
         run: |
           set -Eeuo pipefail
           build_root="$RUNNER_TEMP/openssl-build"
@@ -113,8 +113,8 @@ jobs:
           AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES: "1"
           AFL_NO_UI: "1"
           AFL_SKIP_CPUFREQ: "1"
-          CPATH: ${{ runner.temp }}/openssl-4.1.0/include
-          LIBRARY_PATH: ${{ runner.temp }}/openssl-4.1.0/lib
+          CPATH: ${{ runner.temp }}/openssl-4.1.1/include
+          LIBRARY_PATH: ${{ runner.temp }}/openssl-4.1.1/lib
           TARGET: ${{ matrix.target }}
         run: |
           set -Eeuo pipefail

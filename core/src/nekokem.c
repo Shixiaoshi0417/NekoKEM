@@ -399,6 +399,44 @@ int nekokem_update_private_key_format(const char *public_key_path,
     return result == 1;
 }
 
+int nekokem_change_private_key_password(const char *public_key_path,
+                                        const char *private_key_path,
+                                        const unsigned char *old_password,
+                                        size_t old_password_len,
+                                        const unsigned char *new_password,
+                                        size_t new_password_len,
+                                        uint32_t flags)
+{
+    int result;
+
+    if ((flags & ~(uint32_t)NEKOKEM_PRIVATE_KEY_LEGACY) != 0U) {
+        fprintf(stderr, file_message("Invalid private-key decryption request\n"));
+        return 0;
+    }
+    if (!valid_path(public_key_path) || !valid_path(private_key_path)) {
+        fprintf(stderr, file_message("NekoKEM Core received an empty key path\n"));
+        return 0;
+    }
+    if (old_password == NULL || old_password_len == 0U ||
+        new_password == NULL || new_password_len == 0U) {
+        fprintf(stderr, file_message("A non-empty private-key password is required\n"));
+        return 0;
+    }
+    if (!nekokem_private_key_exists(private_key_path)) {
+        fprintf(stderr, file_message("Only a protected NKPR private key can change its password\n"));
+        return 0;
+    }
+    /* The legacy rule is decided on the bytes that are decrypted. */
+    result = hybrid_change_identity_password(
+        public_key_path, private_key_path, old_password, old_password_len,
+        new_password, new_password_len,
+        (flags & NEKOKEM_PRIVATE_KEY_LEGACY) != 0U);
+    if (result == HYBRID_LEGACY_KEY_REFUSED) {
+        return NEKOKEM_ERROR_LEGACY_PRIVATE_KEY;
+    }
+    return result == 1;
+}
+
 int nekokem_export_private_key_legacy(const char *private_key_path,
                                       const unsigned char *password,
                                       size_t password_len,

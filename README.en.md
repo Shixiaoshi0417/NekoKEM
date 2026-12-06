@@ -14,7 +14,7 @@ X448 + ML-KEM-1024 hybrid key encapsulation · Ed448 + ML-DSA-87 dual signatures
 [![CI](https://img.shields.io/github/actions/workflow/status/Shixiaoshi0417/NekoKEM/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Shixiaoshi0417/NekoKEM/actions/workflows/ci.yml)
 [![Downloads](https://img.shields.io/github/downloads/Shixiaoshi0417/NekoKEM/total?style=flat-square&label=downloads&color=1f2328)](https://github.com/Shixiaoshi0417/NekoKEM/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-1f2328?style=flat-square)](LICENSE)
-[![OpenSSL](https://img.shields.io/badge/OpenSSL-4.1.0-1f2328?style=flat-square)](https://openssl-library.org/)
+[![OpenSSL](https://img.shields.io/badge/OpenSSL-4.1.1-1f2328?style=flat-square)](https://openssl-library.org/)
 [![Platforms](https://img.shields.io/badge/platforms-Android%20%C2%B7%20iOS%20%C2%B7%20Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1f2328?style=flat-square)](#downloads)
 
 [Downloads](#downloads) · [Quick start](#quick-start) · [Cryptographic design](#cryptographic-design) · [Security boundaries](#security-boundaries) · [v6.1.0 release notes](release/v6.0.0.md)
@@ -245,7 +245,7 @@ Debian 13:
 sudo apt install libssl-dev build-essential
 ```
 
-OpenSSL 3.5 or newer is required because EVP support for ML-KEM begins with OpenSSL 3.5. Source builds and CI on all platforms pin OpenSSL 4.1.0 and verify the official source SHA-256.
+OpenSSL 3.5 or newer is required because EVP support for ML-KEM begins with OpenSSL 3.5. Source builds and CI on all platforms pin OpenSSL 4.1.1 and verify the official source SHA-256.
 
 To build the AFL++ fuzz harnesses, also install:
 
@@ -271,7 +271,7 @@ Rust, Node and Python are pinned to `1.99.0`, `24.21.0` and `3.13.16`. MSYS2 use
 
 ## Windows CLI and GUI
 
-v6.1.0 provides the native Windows 10/11 x64 CLI `nekokem.exe` as a portable package, and the GUI as an MSI installer, an EXE installer and a ZIP folder. The CLI shares Linux's complete argument parser and five-option menu; double-clicking the EXE or running it without arguments opens the menu. See the [Windows CLI documentation](windows/README.md) for building, use and imported-key permissions, and the [filesystem design](windows/SECURITY-DESIGN.md) for its boundaries. Running the CLI requires no MSYS2 runtime or OpenSSL DLL; building uses MSYS2 UCRT64 and pinned OpenSSL 4.1.0.
+v6.1.0 provides the native Windows 10/11 x64 CLI `nekokem.exe` as a portable package, and the GUI as an MSI installer, an EXE installer and a ZIP folder. The CLI shares Linux's complete argument parser and five-option menu; double-clicking the EXE or running it without arguments opens the menu. See the [Windows CLI documentation](windows/README.md) for building, use and imported-key permissions, and the [filesystem design](windows/SECURITY-DESIGN.md) for its boundaries. Running the CLI requires no MSYS2 runtime or OpenSSL DLL; building uses MSYS2 UCRT64 and pinned OpenSSL 4.1.1.
 
 The GUI is a Compose Multiplatform app that looks like the Android app, in the MIUIX style (the default) or Material 3 Expressive. It calls the same C17 Core through the bridge library, with system file dialogs, progress and cancellation. It carries its own Java runtime and needs no WebView2 Runtime; see the [desktop GUI documentation](desktop/README.md). Since 6.0.0 releases also provide an EXE installer, `NekoKEM-Windows-GUI.exe`, that installs the same app as the MSI with a double click; CI installs it silently and starts the installed app. The CLI, the GUI and the MSI and EXE installers are not Authenticode signed.
 
@@ -281,7 +281,7 @@ Windows accepts local fixed NTFS only, checks ownership and ACLs, and rejects ne
 
 v6.1.0 provides a native `arm64` CLI and a native SwiftUI GUI for M-series Apple Silicon Macs. Download `NekoKEM-macos-arm64.tar.gz`, `NekoKEM-macos-arm64-GUI.zip` (containing the `.app`) or `NekoKEM-macos-arm64-GUI.dmg` from this Release. See the [macOS build and usage guide](macos/README.md) and the [desktop GUI documentation](desktop/README.md). No Intel/Rosetta build is provided.
 
-The CLI shares Linux's argument parser, five-option menu and language catalogs. The GUI uses Apple's Liquid Glass design on macOS 26, runs on macOS 13 or newer, and has a fallback appearance on earlier systems. Both statically link pinned OpenSSL 4.1.0 and keep its arm64 assembly acceleration; they still depend on macOS system libraries and frameworks. The CLI is built with a macOS 11.0 deployment target and its native CI runs on `macos-15`; the GUI is built with the macOS 26 SDK and its CI runs on `macos-26`. This does not establish testing on real machines with earlier systems, or the compatibility and performance of every M-series generation.
+The CLI shares Linux's argument parser, five-option menu and language catalogs. The GUI uses Apple's Liquid Glass design on macOS 26, runs on macOS 13 or newer, and has a fallback appearance on earlier systems. Both statically link pinned OpenSSL 4.1.1 and keep its arm64 assembly acceleration; they still depend on macOS system libraries and frameworks. The CLI is built with a macOS 11.0 deployment target and its native CI runs on `macos-15`; the GUI is built with the macOS 26 SDK and its CI runs on `macos-26`. This does not establish testing on real machines with earlier systems, or the compatibility and performance of every M-series generation.
 
 The macOS file layer preserves strict ownership, permissions, symbolic-link and hard-link checks, permits only empty or deny-only extended ACLs on protected files/directories, and checks APFS/HFS+ case and Unicode name aliases. Regular output files require `fsync` and `F_FULLFSYNC`; commits require parent-directory `fsync`, without silent fallback on failure. See the [macOS filesystem design](macos/SECURITY-DESIGN.md) for limits and test boundaries. Core 6.0 reads and writes NKEM v3, v4 and v5, reads NKPR v1, v2 and v3 and writes NKPR v3, with the same cryptographic parameters and 64 KiB streaming chunks as the other platforms. Packages use ad-hoc signing only, without Developer ID or Apple notarization; this neither authenticates the publisher nor guarantees Gatekeeper acceptance.
 
@@ -293,7 +293,7 @@ The iOS app shares the SwiftUI interface, the Rust bridge and the C17 Core with 
 
 The Linux GUI supports `x86_64` and `aarch64` (ARM64) and is the same Compose Multiplatform app as on Windows: the MIUIX and Material 3 Expressive styles, five-language automatic detection, system file dialogs, progress and cancellation. Each architecture has `NekoKEM-linux-<arch>-GUI.deb`, `NekoKEM-linux-<arch>-GUI.rpm` and `NekoKEM-linux-<arch>-GUI.tar.gz`. On Ubuntu use `sudo apt install ./NekoKEM-linux-x86_64-GUI.deb`; on Fedora use `sudo dnf install ./NekoKEM-linux-x86_64-GUI.rpm`; for ARM64 replace the architecture in the file name with `aarch64`. After installation the app opens from the system application menu. The icon uses the existing square PNG with transparent outer white areas; the README keeps the rounded display image.
 
-Builds and native CI use Ubuntu 24.04, and CI also installs and starts the RPM in Fedora 44 containers of the same architecture. The app carries its own Java runtime; it requires glibc 2.39 or newer, and the DEB/RPM depend on Noto Sans CJK fonts and `curl` (for the update check). OpenSSL 4.1.0 is linked statically into the bridge library with hidden symbols, full RELRO, immediate binding and a non-executable stack. Linux file permissions, authenticated commit and cancellation cleanup follow the CLI/Core; NKEM, NKPR, KDF parameters and 64 KiB streaming are unchanged. See the [desktop GUI documentation](desktop/README.md).
+Builds and native CI use Ubuntu 24.04, and CI also installs and starts the RPM in Fedora 44 containers of the same architecture. The app carries its own Java runtime; it requires glibc 2.39 or newer, and the DEB/RPM depend on Noto Sans CJK fonts and `curl` (for the update check). OpenSSL 4.1.1 is linked statically into the bridge library with hidden symbols, full RELRO, immediate binding and a non-executable stack. Linux file permissions, authenticated commit and cancellation cleanup follow the CLI/Core; NKEM, NKPR, KDF parameters and 64 KiB streaming are unchanged. See the [desktop GUI documentation](desktop/README.md).
 
 The v6.1.0 Release includes every Linux GUI installation package, portable package, AppImage and Flatpak bundle for both architectures, alongside the existing static CLI packages. Native window tests use X11 and do not establish testing on every Linux distribution or a physical Wayland session.
 
@@ -484,6 +484,12 @@ Private keys in the NKPR v1 and v2 formats (written by NekoKEM 5.2 and earlier) 
 ./nekokem decrypt hybrid --legacy-private-key encrypted/old.nkem old.txt backup/private.key.enc
 ./nekokem upgrade-key
 ./nekokem export-legacy-private-key private-for-5.2.enc
+```
+
+`change-password` changes the private key's password; the keys and fingerprint stay the same. It asks for the current password, then the new one twice, and rewrites the key as NKPR v3 under the new password. Without arguments it works on the key pair in `keys/`; like `upgrade-key` it also takes a public and a private key path. Run `upgrade-key` first for a 4.x key.
+
+```sh
+./nekokem change-password
 ```
 
 The output path cannot be a key file the operation uses: decryption cannot write over the private key, and encryption cannot write over any public key. Public-key reads refuse symbolic links. Existing regular files are compared by identity, so aliases such as `./keys/../keys/private.key.enc` naming the same file are refused. This check does not promise isolation from every path-resolution alias or external writers that ignore locks.

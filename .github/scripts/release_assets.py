@@ -212,6 +212,8 @@ def verify(artifacts, version, source, run, apk_check=check_apk):
     ios = json.loads(zip_member(ipa, 'Payload/NekoKEM.app/build-metadata.json'))
     check_metadata(ios, 'iOS app', source, run, version)
     require(ios.get('signed') is False, 'The iOS app must be the unsigned build')
+    # An older SDK leaves the app in a phone-sized box on the iPhone Duo's open display.
+    require(sdk_at_least(ios.get('sdk_version'), (27, 1)), 'The iOS app must be built with the iOS 27.1 SDK or newer')
     info = plistlib.loads(zip_member(ipa, 'Payload/NekoKEM.app/Info.plist'))
     require(info.get('CFBundleShortVersionString') == version, f'iOS app is not version {version}')
 
@@ -220,6 +222,12 @@ def verify(artifacts, version, source, run, apk_check=check_apk):
         check_metadata(json.loads(zip_member(locate(artifacts, name), 'build-metadata.json')),
                        label, source, run, version)
     return android['version_code']
+
+
+def sdk_at_least(value, wanted):
+    if not isinstance(value, str) or not re.fullmatch(r'[0-9]+(\.[0-9]+)*', value):
+        return False
+    return tuple(int(part) for part in value.split('.')) >= wanted
 
 
 def build_records(language, source, ci_run, release_run, hashes):

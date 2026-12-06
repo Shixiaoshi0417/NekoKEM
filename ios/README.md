@@ -2,7 +2,9 @@
 
 ## 中文
 
-iOS 应用复用 macOS GUI 的 SwiftUI 源码（`macos/gui/Sources/NekoKEM`，`main.swift` 除外）、Rust bridge（`desktop/bridge`）和 C17 Core，`ios/Sources` 只放 iOS 入口、系统文件选择器和文件位置。界面为文件、密钥、通讯录和设置四个标签页，支持 iPhone 与 iPad，最低 iOS 16，仅 `arm64`。
+iOS 应用复用 macOS GUI 的 SwiftUI 源码（`macos/gui/Sources/NekoKEM`，`main.swift` 除外）、Rust bridge（`desktop/bridge`）和 C17 Core，`ios/Sources` 只放 iOS 入口、系统文件选择器和文件位置。界面为文件、密钥、通讯录和设置四个标签页，支持 iPhone、iPhone Duo 与 iPad，最低 iOS 16，仅 `arm64`。
+
+IPA 用 iOS 27.1 SDK 构建，在 iPhone Duo 上展开时铺满内屏，合上时铺满外屏，不再显示为手机大小的框。展开后通讯录与 iPad 一样左右分栏；展开或合上时，打开的联系人、核对页以及正在添加联系人、编辑备注、删除确认和扫码都会保留。
 
 ### 安装
 
@@ -27,20 +29,22 @@ iOS 不能在后台调用 GitHub 检查更新，设置页提供打开最新 Rele
 
 ### 构建
 
-需要原生 Apple Silicon macOS、Xcode（iOS 26 SDK）、Rust 1.99.0 及 `aarch64-apple-ios`、`aarch64-apple-ios-sim` 目标。从仓库根目录运行：
+需要原生 Apple Silicon macOS、Xcode 27.1 或更新（iOS 27.1 SDK，`ios/scripts/select-xcode.sh` 会挑出已安装的合适版本）、Rust 1.99.0 及 `aarch64-apple-ios`、`aarch64-apple-ios-sim` 目标。从仓库根目录运行：
 
 ```sh
 bash ios/scripts/build-openssl.sh "$PWD/ios/out/openssl" device
 NEKOKEM_OPENSSL_PREFIX="$PWD/ios/out/openssl" bash ios/scripts/build-ipa.sh ios/out device
 ```
 
-输出为 `ios/out/NekoKEM-iOS-arm64-unsigned.ipa` 和 `ios-SHA256SUMS.txt`。脚本不使用 Xcode 工程：先以 `staticlib` 构建 bridge 和固定的静态 OpenSSL 4.1.0，再用 `swiftc` 链接，检查可执行文件的平台、架构以及没有动态链接 OpenSSL，最后打包 `Payload/NekoKEM.app`。传入 `simulator` 则构建 ad-hoc 签名的模拟器版 `NekoKEM.app`。
+输出为 `ios/out/NekoKEM-iOS-arm64-unsigned.ipa` 和 `ios-SHA256SUMS.txt`。脚本不使用 Xcode 工程：先以 `staticlib` 构建 bridge 和固定的静态 OpenSSL 4.1.1，再用 `swiftc` 链接，检查可执行文件的平台、架构以及没有动态链接 OpenSSL，最后打包 `Payload/NekoKEM.app`。传入 `simulator` 则构建 ad-hoc 签名的模拟器版 `NekoKEM.app`。
 
-CI 的 `ios` 作业构建 IPA 和模拟器版，并在 iPhone 模拟器上运行 `ios/scripts/simulator-check.sh`：通过 bridge 生成密钥、加密并解密一个文件，确认启动时能读取设置，再为每个页面截取浅色和深色截图。Release 的 `build-ios` 作业构建同一个 IPA 并纳入发布资产。
+CI 的 `ios` 作业构建 IPA 和模拟器版，并在 iPhone 模拟器上运行 `ios/scripts/simulator-check.sh`：通过 bridge 生成密钥、加密并解密一个文件，确认启动时能读取设置，再为每个页面截取浅色和深色截图，并在 iPhone Duo（外屏；模拟器无法用命令展开，内屏布局与 iPad 相同）和 iPad 模拟器上截取主要页面。作业运行在 `xcode-27` runner 上。Release 的 `build-ios` 作业构建同一个 IPA 并纳入发布资产，发布前检查 IPA 的 `sdk_version` 不低于 27.1。
 
 ## English
 
-The iOS app reuses the macOS GUI's SwiftUI sources (`macos/gui/Sources/NekoKEM`, except `main.swift`), the Rust bridge (`desktop/bridge`) and the C17 Core; `ios/Sources` holds only the iOS entry point, the system document picker and file locations. Files, Keys, Contacts and Settings are four tabs on iPhone and iPad, iOS 16 or newer, `arm64` only.
+The iOS app reuses the macOS GUI's SwiftUI sources (`macos/gui/Sources/NekoKEM`, except `main.swift`), the Rust bridge (`desktop/bridge`) and the C17 Core; `ios/Sources` holds only the iOS entry point, the system document picker and file locations. Files, Keys, Contacts and Settings are four tabs on iPhone, iPhone Duo and iPad, iOS 16 or newer, `arm64` only.
+
+The IPA is built with the iOS 27.1 SDK, so on iPhone Duo it fills the inner display when open and the outer display when closed instead of sitting in a phone-sized box. Open, Contacts shows the list and the contact side by side as on iPad; opening or closing the phone keeps the open contact, the verification page, and an unfinished add-contact sheet, note edit, delete prompt or scan.
 
 ### Installation
 
@@ -65,13 +69,13 @@ iOS cannot ask GitHub for updates in the background, so Settings has a button th
 
 ### Building
 
-Requires native Apple Silicon macOS, Xcode with the iOS 26 SDK, and Rust 1.99.0 with the `aarch64-apple-ios` and `aarch64-apple-ios-sim` targets. From the repository root:
+Requires native Apple Silicon macOS, Xcode 27.1 or newer with the iOS 27.1 SDK (`ios/scripts/select-xcode.sh` picks a suitable installed one), and Rust 1.99.0 with the `aarch64-apple-ios` and `aarch64-apple-ios-sim` targets. From the repository root:
 
 ```sh
 bash ios/scripts/build-openssl.sh "$PWD/ios/out/openssl" device
 NEKOKEM_OPENSSL_PREFIX="$PWD/ios/out/openssl" bash ios/scripts/build-ipa.sh ios/out device
 ```
 
-The output is `ios/out/NekoKEM-iOS-arm64-unsigned.ipa` with `ios-SHA256SUMS.txt`. No Xcode project is used: the script builds the bridge as a `staticlib` against the pinned static OpenSSL 4.1.0, links it with `swiftc`, checks the executable's platform and architecture and that OpenSSL is not linked dynamically, and packs `Payload/NekoKEM.app`. `simulator` builds an ad-hoc signed `NekoKEM.app` for the simulator instead.
+The output is `ios/out/NekoKEM-iOS-arm64-unsigned.ipa` with `ios-SHA256SUMS.txt`. No Xcode project is used: the script builds the bridge as a `staticlib` against the pinned static OpenSSL 4.1.1, links it with `swiftc`, checks the executable's platform and architecture and that OpenSSL is not linked dynamically, and packs `Payload/NekoKEM.app`. `simulator` builds an ad-hoc signed `NekoKEM.app` for the simulator instead.
 
-The CI `ios` job builds the IPA and the simulator app, then runs `ios/scripts/simulator-check.sh` on an iPhone simulator: it generates keys, encrypts and decrypts a file through the bridge, checks that a normal start reads the settings, and captures every page in light and dark appearance. The Release `build-ios` job builds the same IPA for the release assets.
+The CI `ios` job builds the IPA and the simulator app, then runs `ios/scripts/simulator-check.sh` on an iPhone simulator: it generates keys, encrypts and decrypts a file through the bridge, checks that a normal start reads the settings, captures every page in light and dark appearance, and captures the main pages on iPhone Duo (outer display; the simulator cannot be opened from the command line, and open it uses the iPad layout) and iPad simulators. The job runs on the `xcode-27` runner. The Release `build-ios` job builds the same IPA for the release assets, and the release checks that the IPA's `sdk_version` is 27.1 or newer.

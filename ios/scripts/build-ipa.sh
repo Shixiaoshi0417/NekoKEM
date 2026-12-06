@@ -34,6 +34,14 @@ else
 fi
 sdk=$(xcrun --sdk "$sdk_name" --show-sdk-path)
 sdk_version=$(xcrun --sdk "$sdk_name" --show-sdk-version)
+# The iOS 27.1 SDK lets the app fill the iPhone Duo's open display and resize
+# when it opens or closes; an older one leaves it in a phone-sized box there.
+# NEKOKEM_IOS_OLDER_SDK=1 builds anyway, for a local test on an older Xcode.
+if ! python3 -c 'import sys; sys.exit(tuple(map(int, sys.argv[1].split("."))) < (27, 1))' "$sdk_version" \
+    && [[ ${NEKOKEM_IOS_OLDER_SDK:-} != 1 ]]; then
+    printf 'The iOS SDK is %s; 27.1 or newer is needed (ios/scripts/select-xcode.sh finds one)\n' "$sdk_version" >&2
+    exit 1
+fi
 
 # Only the static library: the cdylib is for the Compose desktop app.
 cargo rustc --locked --release --lib --crate-type staticlib --target "$rust_target" \

@@ -269,6 +269,157 @@ fun SinglePasswordDialog(
     )
 }
 
+/**
+ * The current password (which the password manager can fill), then the new
+ * one twice. [onConfirm] gets the current password, the new one, and whether
+ * to save the new one to the password manager after the change.
+ */
+@Composable
+fun ChangePasswordDialog(
+    passwordManager: PasswordManagerOptions?,
+    onDismiss: () -> Unit,
+    onConfirm: (ByteArray, ByteArray, Boolean) -> Unit,
+) {
+    var current by remember { mutableStateOf(ByteArray(0)) }
+    var password by remember { mutableStateOf(ByteArray(0)) }
+    var confirmation by remember { mutableStateOf(ByteArray(0)) }
+    var errorResource by remember { mutableStateOf<Int?>(null) }
+    var saveToPasswordManager by remember { mutableStateOf(false) }
+    val manager = passwordManager?.takeIf { PasswordManagerCredentials.isSupported }
+    val activity = LocalContext.current.findActivity()
+    val scope = rememberCoroutineScope()
+
+    fun clear() {
+        current.fill(0)
+        password.fill(0)
+        confirmation.fill(0)
+        current = ByteArray(0)
+        password = ByteArray(0)
+        confirmation = ByteArray(0)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            current.fill(0)
+            password.fill(0)
+            confirmation.fill(0)
+        }
+    }
+
+    AppAlertDialog(
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        onDismissRequest = {
+            clear()
+            onDismiss()
+        },
+        title = { Text(stringResource(R.string.change_password_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TemporaryPasswordField(
+                    value = current,
+                    onValueChanged = { updated ->
+                        current.fill(0)
+                        current = updated
+                        errorResource = null
+                    },
+                    labelResource = R.string.current_password_label,
+                    isError = errorResource == R.string.error_password_empty && current.isEmpty(),
+                )
+                if (manager != null && manager.canFill && activity != null) {
+                    FillFromPasswordManagerButton {
+                        scope.launch {
+                            when (
+                                val result = PasswordManagerCredentials.fill(
+                                    activity,
+                                    manager.credentialIds,
+                                )
+                            ) {
+                                is PasswordManagerCredentials.FillResult.Filled -> {
+                                    current.fill(0)
+                                    current = result.password
+                                    errorResource = null
+                                }
+                                PasswordManagerCredentials.FillResult.Cancelled -> Unit
+                                PasswordManagerCredentials.FillResult.NotFound ->
+                                    errorResource = R.string.password_manager_not_found
+                                PasswordManagerCredentials.FillResult.Unavailable ->
+                                    errorResource = R.string.password_manager_unavailable
+                                PasswordManagerCredentials.FillResult.Failed ->
+                                    errorResource = R.string.password_manager_failed
+                            }
+                        }
+                    }
+                }
+                TemporaryPasswordField(
+                    value = password,
+                    onValueChanged = { updated ->
+                        password.fill(0)
+                        password = updated
+                        errorResource = null
+                    },
+                    labelResource = R.string.new_password_label,
+                    isError = errorResource == R.string.error_passwords_mismatch ||
+                        (errorResource == R.string.error_password_empty && password.isEmpty()),
+                )
+                TemporaryPasswordField(
+                    value = confirmation,
+                    onValueChanged = { updated ->
+                        confirmation.fill(0)
+                        confirmation = updated
+                        errorResource = null
+                    },
+                    labelResource = R.string.password_confirmation_label,
+                    isError = errorResource == R.string.error_passwords_mismatch,
+                )
+                errorResource?.let { resource ->
+                    DialogError(resource)
+                }
+                if (manager != null && manager.offerSave) {
+                    SaveToPasswordManagerOption(saveToPasswordManager) {
+                        saveToPasswordManager = it
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            DialogButton(
+                text = stringResource(R.string.action_change),
+                onClick = {
+                    when {
+                        current.isEmpty() || password.isEmpty() -> {
+                            errorResource = R.string.error_password_empty
+                        }
+
+                        !MessageDigest.isEqual(password, confirmation) -> {
+                            errorResource = R.string.error_passwords_mismatch
+                        }
+
+                        else -> {
+                            val submittedCurrent = current.copyOf()
+                            val submitted = password.copyOf()
+                            clear()
+                            onConfirm(
+                                submittedCurrent,
+                                submitted,
+                                manager?.offerSave == true && saveToPasswordManager,
+                            )
+                        }
+                    }
+                },
+            )
+        },
+        dismissButton = {
+            DialogButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = {
+                    clear()
+                    onDismiss()
+                },
+            )
+        },
+    )
+}
+
 @Composable
 private fun TemporaryPasswordField(
     value: ByteArray,

@@ -24,15 +24,90 @@ private func shortFingerprint(_ fingerprint: String) -> String {
     return groups.prefix(2).joined(separator: " ") + " … " + groups[groups.count - 1]
 }
 
-/// The Contacts tab. On iPhone, and on iPad in a narrow window, the list
-/// opens each contact as its own page. On iPad in a wide window the list
-/// stays on the left and the contact opens beside it, starting with the
-/// first one; verification is pushed over the contact.
+/// What the contact pages have open over them: the add sheet, a delete
+/// prompt, the note editor, the camera and a scan's outcome. The Contacts tab
+/// keeps it, not the pages, because the pages are built anew when the width
+/// changes (an iPhone Duo opened or closed, an iPad window resized), and what
+/// was open, and the note being typed, should stay.
+private final class ContactPanels: ObservableObject {
+    @Published var adding = false
+    @Published var deleting: Contact?
+    @Published var noteFor: String?
+    @Published var noteDraft = ""
+    @Published var scanning: String?
+    @Published var outcome: ScanResult?
+}
+
+/// A scan's outcome for one contact.
+private struct ScanResult: Identifiable {
+    let contact: String
+    let outcome: ScanOutcome
+    var id: String { contact + "/" + outcome.id }
+}
+
+/// The Contacts tab. On iPhone, on an iPhone Duo closed, and on iPad in a
+/// narrow window, the list opens each contact as its own page. On an iPhone
+/// Duo open and on iPad in a wide window the list stays on the left and the
+/// contact opens beside it, starting with the first one; verification is
+/// pushed over the contact. The open contact, the pages pushed over it and
+/// anything open over them stay when one layout turns into the other.
 struct ContactsTab: View {
     @ObservedObject var state: AppState
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @StateObject private var panels = ContactPanels()
 
     var body: some View {
+        layout
+            .environmentObject(panels)
+            .sheet(isPresented: $panels.adding) { AddContactSheet(state: state) { panels.adding = false } }
+            .confirmationDialog(state.t("deletePrompt"), isPresented: Binding(get: { panels.deleting != nil }, set: { if !$0 { panels.deleting = nil } }), titleVisibility: .visible) {
+                Button(state.t("confirmDelete"), role: .destructive) { if let contact = panels.deleting { state.removeContact(contact) }; panels.deleting = nil }
+                Button(state.t("cancel"), role: .cancel) { panels.deleting = nil }
+            }
+            .alert(state.t("editNote"), isPresented: Binding(get: { panels.noteFor != nil }, set: { if !$0 { panels.noteFor = nil } })) {
+                TextField(state.t("note"), text: $panels.noteDraft)
+                Button(state.t("saveNote")) {
+                    if let id = panels.noteFor, let contact = state.contacts.first(where: { $0.id == id }) {
+                        state.noteDraft = panels.noteDraft; state.saveNote(contact)
+                    }
+                    panels.noteFor = nil
+                }
+                Button(state.t("cancel"), role: .cancel) { panels.noteFor = nil }
+            }
+            .fullScreenCover(isPresented: Binding(get: { panels.scanning != nil }, set: { if !$0 { panels.scanning = nil } })) {
+                if let id = panels.scanning, let contact = state.contacts.first(where: { $0.id == id }) {
+                    ScannerScreen(state: state, name: state.label(contact)) { text in
+                        panels.scanning = nil
+                        let result = ContactVerifyPage.check(text, contact)
+                        panels.outcome = ScanResult(contact: contact.id, outcome: result)
+                        switch result {
+                        case .match: state.setVerified(contact, true)
+                        case .mismatch: state.setVerified(contact, false)
+                        default: break
+                        }
+                    } cancel: { panels.scanning = nil }
+                } else {
+                    Color.black.ignoresSafeArea().onAppear { panels.scanning = nil }
+                }
+            }
+            .alert(item: $panels.outcome) { result in
+                let contact = state.contacts.first(where: { $0.id == result.contact })
+                let name = contact.map { state.label($0) } ?? ""
+                switch result.outcome {
+                case .match:
+                    return Alert(title: Text(state.t("scanMatchTitle")), message: Text(state.t("scanMatch").replacingOccurrences(of: "{name}", with: name)))
+                case .mismatch(let scanned):
+                    let lines = [state.t("scanMismatch").replacingOccurrences(of: "{name}", with: name),
+                                 state.t("scanSavedLine").replacingOccurrences(of: "{name}", with: contact?.fingerprint ?? ""),
+                                 state.t("scanScannedLine").replacingOccurrences(of: "{name}", with: scanned)]
+                    return Alert(title: Text(state.t("scanMismatchTitle")), message: Text(lines.joined(separator: "\n\n")))
+                case .invalid:
+                    return Alert(title: Text(state.t("scanInvalidTitle")), message: Text(state.t("scanInvalid")))
+                }
+            }
+    }
+
+    @ViewBuilder private var layout: some View {
         if sizeClass == .regular {
             NavigationSplitView {
                 PhoneContactsPage(state: state).environment(\.contactsBeside, true)
@@ -87,8 +162,7 @@ extension EnvironmentValues {
 /// swipe to pin or delete; the selection for encrypting sits above the list.
 struct PhoneContactsPage: View {
     @ObservedObject var state: AppState
-    @State private var adding = false
-    @State private var deleting: Contact?
+    @EnvironmentObject private var panels: ContactPanels
 
     var body: some View {
         List {
@@ -111,7 +185,7 @@ struct PhoneContactsPage: View {
                                 .tint(.orange)
                             }
                             .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) { deleting = contact } label: { Label(state.t("deleteContact"), systemImage: "trash") }
+                                Button(role: .destructive) { panels.deleting = contact } label: { Label(state.t("deleteContact"), systemImage: "trash") }
                             }
                     }
                 }
@@ -122,7 +196,7 @@ struct PhoneContactsPage: View {
         .navigationTitle(state.t("navContacts"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { adding = true } label: { Label(state.t("addContact"), systemImage: "plus") }.disabled(!state.editable)
+                Button { panels.adding = true } label: { Label(state.t("addContact"), systemImage: "plus") }.disabled(!state.editable)
             }
         }
         .navigationDestination(for: ContactRoute.self) { route in
@@ -132,11 +206,6 @@ struct PhoneContactsPage: View {
             }
         }
         .refreshable { await state.refreshContacts() }
-        .sheet(isPresented: $adding) { AddContactSheet(state: state) { adding = false } }
-        .confirmationDialog(state.t("deletePrompt"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button(state.t("confirmDelete"), role: .destructive) { if let contact = deleting { state.removeContact(contact) }; deleting = nil }
-            Button(state.t("cancel"), role: .cancel) { deleting = nil }
-        }
     }
 }
 
@@ -208,9 +277,7 @@ private struct ContactListRow: View {
 private struct ContactDetailPage: View {
     @ObservedObject var state: AppState
     let id: String
-    @State private var editingNote = false
-    @State private var draft = ""
-    @State private var confirmingDelete = false
+    @EnvironmentObject private var panels: ContactPanels
 
     var body: some View {
         if let contact = state.contacts.first(where: { $0.id == id }) {
@@ -238,7 +305,7 @@ private struct ContactDetailPage: View {
                     NavigationLink(value: ContactRoute.verify(contact.id)) { Label(state.t("verifyFingerprint"), systemImage: "checkmark.shield") }
                     Button { state.useContact(contact) } label: { Label(state.t("useContact"), systemImage: "lock.doc") }
                         .disabled(!state.editable)
-                    Button { draft = contact.note; editingNote = true } label: { Label(state.t("editNote"), systemImage: "pencil") }
+                    Button { panels.noteDraft = contact.note; panels.noteFor = contact.id } label: { Label(state.t("editNote"), systemImage: "pencil") }
                         .disabled(state.locked)
                     Button { state.togglePin(contact) } label: {
                         Label(state.t(contact.pinned ? "unpinContact" : "pinContact"), systemImage: contact.pinned ? "pin.slash" : "pin")
@@ -246,7 +313,7 @@ private struct ContactDetailPage: View {
                     .disabled(state.locked)
                 }
                 Section {
-                    Button(role: .destructive) { confirmingDelete = true } label: { Label(state.t("deleteContact"), systemImage: "trash") }
+                    Button(role: .destructive) { panels.deleting = contact } label: { Label(state.t("deleteContact"), systemImage: "trash") }
                         .disabled(state.locked)
                 }
             }
@@ -254,15 +321,6 @@ private struct ContactDetailPage: View {
             .readableColumn()
             .navigationTitle(state.label(contact))
             .navigationBarTitleDisplayMode(.inline)
-            .alert(state.t("editNote"), isPresented: $editingNote) {
-                TextField(state.t("note"), text: $draft)
-                Button(state.t("saveNote")) { state.noteDraft = draft; state.saveNote(contact) }
-                Button(state.t("cancel"), role: .cancel) {}
-            }
-            .confirmationDialog(state.t("deletePrompt"), isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button(state.t("confirmDelete"), role: .destructive) { state.removeContact(contact) }
-                Button(state.t("cancel"), role: .cancel) {}
-            }
         } else {
             // Deleted: back to the list.
             Color.clear.onAppear { state.contactPath = [] }
@@ -287,14 +345,13 @@ private enum ScanOutcome: Identifiable {
 private struct ContactVerifyPage: View {
     @ObservedObject var state: AppState
     let id: String
-    @State private var scanning = false
-    @State private var outcome: ScanOutcome?
+    @EnvironmentObject private var panels: ContactPanels
 
     var body: some View {
         if let contact = state.contacts.first(where: { $0.id == id }) {
             ScrollView {
                 VStack(spacing: 0) {
-                    Button { scanning = true } label: {
+                    Button { panels.scanning = contact.id } label: {
                         VStack(spacing: 12) {
                             if let image = FingerprintQr.image(contact.fingerprint) {
                                 Image(decorative: image, scale: 1).interpolation(.none).resizable().aspectRatio(1, contentMode: .fit)
@@ -338,39 +395,13 @@ private struct ContactVerifyPage: View {
                     ShareLink(item: contact.fingerprint) { Label(state.t("shareFingerprint"), systemImage: "square.and.arrow.up") }
                 }
             }
-            .fullScreenCover(isPresented: $scanning) {
-                ScannerScreen(state: state, name: state.label(contact)) { text in
-                    scanning = false
-                    let result = Self.check(text, contact)
-                    outcome = result
-                    switch result {
-                    case .match: state.setVerified(contact, true)
-                    case .mismatch: state.setVerified(contact, false)
-                    default: break
-                    }
-                } cancel: { scanning = false }
-            }
-            .alert(item: $outcome) { outcome in
-                let name = state.label(contact)
-                switch outcome {
-                case .match:
-                    return Alert(title: Text(state.t("scanMatchTitle")), message: Text(state.t("scanMatch").replacingOccurrences(of: "{name}", with: name)))
-                case .mismatch(let scanned):
-                    let lines = [state.t("scanMismatch").replacingOccurrences(of: "{name}", with: name),
-                                 state.t("scanSavedLine").replacingOccurrences(of: "{name}", with: contact.fingerprint),
-                                 state.t("scanScannedLine").replacingOccurrences(of: "{name}", with: scanned)]
-                    return Alert(title: Text(state.t("scanMismatchTitle")), message: Text(lines.joined(separator: "\n\n")))
-                case .invalid:
-                    return Alert(title: Text(state.t("scanInvalidTitle")), message: Text(state.t("scanInvalid")))
-                }
-            }
         } else {
             Color.clear.onAppear { state.contactPath = [] }
         }
     }
 
     /// NEKOKEM-FP1: and 64 upper-case hexadecimal digits, as Android and the desktop apps show it.
-    private static func check(_ text: String, _ contact: Contact) -> ScanOutcome {
+    static func check(_ text: String, _ contact: Contact) -> ScanOutcome {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let prefix = "NEKOKEM-FP1:"
         guard value.hasPrefix(prefix) else { return .invalid }

@@ -92,7 +92,7 @@ def build_release(root, version=VERSION, app_version=VERSION, windows_run=RUN, r
     ios.mkdir()
     write_zip(ios / 'NekoKEM-iOS-arm64-unsigned.ipa', {
         'Payload/NekoKEM.app/build-metadata.json': json.dumps(
-            {'source_sha': SOURCE, 'version': version, 'signed': False}),
+            {'source_sha': SOURCE, 'version': version, 'signed': False, 'sdk_version': '27.1'}),
         'Payload/NekoKEM.app/Info.plist': info})
     write_sums(ios / 'ios-SHA256SUMS.txt', [ios / 'NekoKEM-iOS-arm64-unsigned.ipa'])
     windows = root / 'NekoKEM-windows-x86_64'
@@ -207,9 +207,12 @@ class ReleaseAssetTests(unittest.TestCase):
                         self.verify()
 
     def test_ios_package_must_be_the_unsigned_build_of_this_source(self):
-        for label, record in (('signed', {'source_sha': SOURCE, 'version': VERSION, 'signed': True}),
-                              ('source', {'source_sha': 'b' * 40, 'version': VERSION, 'signed': False}),
-                              ('version', {'source_sha': SOURCE, 'version': '4.1.0', 'signed': False})):
+        good = {'source_sha': SOURCE, 'version': VERSION, 'signed': False, 'sdk_version': '27.2'}
+        for label, record in (('signed', {**good, 'signed': True}),
+                              ('source', {**good, 'source_sha': 'b' * 40}),
+                              ('version', {**good, 'version': '4.1.0'}),
+                              ('older SDK', {**good, 'sdk_version': '26.6'}),
+                              ('no SDK', {key: value for key, value in good.items() if key != 'sdk_version'})):
             with self.subTest(label):
                 shutil.rmtree(self.artifacts, ignore_errors=True)
                 build_release(self.artifacts)

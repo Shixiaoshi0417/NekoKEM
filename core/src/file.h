@@ -190,6 +190,15 @@ int atomic_file_commit(AtomicFile *file);
 int atomic_file_commit_pair(AtomicFile *first, AtomicFile *second);
 /* Like atomic_file_commit_pair, but never replaces an existing file. */
 int atomic_file_commit_pair_new(AtomicFile *first, AtomicFile *second);
+/*
+ * Like atomic_file_commit_pair, but check runs once both key directory locks
+ * are held and before anything is replaced; when it returns 0 nothing is
+ * published. A read-modify-write of a key pair uses it to confirm that the
+ * files it read were not replaced by another process meanwhile.
+ */
+typedef int (*AtomicPairCheck)(void *context);
+int atomic_file_commit_pair_checked(AtomicFile *first, AtomicFile *second,
+                                    AtomicPairCheck check, void *context);
 void atomic_file_abort(AtomicFile *file);
 /*
  * Removes the temporary file of every output not yet committed or aborted,
