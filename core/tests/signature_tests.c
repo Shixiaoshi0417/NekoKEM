@@ -1543,6 +1543,20 @@ static int test_reencrypt(void)
     CHECK(!exists("re-out.nkem"));
     CHECK(!work_file_left("."));
 
+    /* The output never replaces the private key or a trusted key, even unsigned. */
+    CHECK(copy_file("b.key", "b-key.copy"));
+    CHECK(reencrypt("re-src.nkem", "b.key", to_c, 1U, "b.key", 0,
+                    NEKOKEM_REENCRYPT_UNSIGNED, NULL, NULL, &verified,
+                    &written, NULL) == NEKOKEM_OPERATION_ERROR);
+    CHECK(same_file("b.key", "b-key.copy"));
+    CHECK(copy_file("c.pub", "c-pub.copy"));
+    policy = policy_of(0U, trusted, 1U);
+    CHECK(reencrypt("re-src.nkem", "c.pub", to_b, 1U, "b.key", 0,
+                    NEKOKEM_REENCRYPT_UNSIGNED, &policy, NULL, &verified,
+                    &written, NULL) == NEKOKEM_OPERATION_ERROR);
+    CHECK(same_file("c.pub", "c-pub.copy"));
+    CHECK(!work_file_left("."));
+
     /* Invalid requests fail before anything is read. */
     CHECK(reencrypt("re-src.nkem", "re-out.nkem", to_c, 0U, "b.key", 0, 0U,
                     NULL, NULL, &verified, &written, NULL) ==

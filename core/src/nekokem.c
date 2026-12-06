@@ -591,6 +591,17 @@ int nekokem_reencrypt_file_with_progress(
         fprintf(stderr, file_message("Invalid recipient public-key list\n"));
         return NEKOKEM_OPERATION_ERROR;
     }
+    /* The output must never replace the private key or a trusted signer's
+     * key, whichever kind of file the second pass writes. */
+    if (!file_output_spares_keys(output_path, &options->private_key_path, 1U) ||
+        (options->policy != NULL &&
+         options->policy->trusted_signer_count > 0U &&
+         options->policy->trusted_signer_paths != NULL &&
+         !file_output_spares_keys(output_path,
+                                  options->policy->trusted_signer_paths,
+                                  options->policy->trusted_signer_count))) {
+        return NEKOKEM_OPERATION_ERROR;
+    }
     if (options->policy != NULL) {
         policy = *options->policy;
     }
