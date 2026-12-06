@@ -39,7 +39,7 @@ int hybrid_generate_keypair(const char *public_path,
                             size_t password_len,
                             int replace);
 /*
- * The three functions below open the private key with
+ * The four functions below open the private key with
  * hybrid_load_protected_private_keys(), so accept_legacy is checked on the
  * bytes that are decrypted, before the password is used. Each returns 1, 0
  * or HYBRID_LEGACY_KEY_REFUSED.
@@ -63,6 +63,17 @@ int hybrid_rewrite_identity_keys(const char *public_path,
                                  size_t password_len,
                                  int rewrite,
                                  int accept_legacy);
+/*
+ * As above, but the pair is written again protected by new_password (when it
+ * is not NULL) instead of password. A two-component key is refused.
+ */
+int hybrid_change_identity_password(const char *public_path,
+                                    const char *private_path,
+                                    const unsigned char *password,
+                                    size_t password_len,
+                                    const unsigned char *new_password,
+                                    size_t new_password_len,
+                                    int accept_legacy);
 /* Writes the key in output_path as NKPR v2 (identity) or v1 (two parts). */
 int hybrid_export_private_key_legacy(const char *private_path,
                                      const unsigned char *password,

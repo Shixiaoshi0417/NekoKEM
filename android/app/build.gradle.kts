@@ -106,6 +106,13 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // Robolectric fetches its Android runtime jars when the tests run, outside
+            // Gradle's cache; Maven Central answers shared CI runners with HTTP 429.
+            // Google's mirror of Maven Central serves the same artifacts.
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                "https://maven-central.storage-download.googleapis.com/maven2",
+            )
             it.testLogging {
                 events("passed", "failed", "skipped")
                 exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

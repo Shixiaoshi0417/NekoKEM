@@ -53,7 +53,7 @@ enum Call {
         language: String,
     },
     RunOperation {
-        request: Request,
+        request: Box<Request>,
     },
     SaveOutput {
         destination: String,
@@ -169,7 +169,7 @@ fn run(call: Call, progress: Option<ProgressCallback>) -> Result<Value, Failure>
                 backend: backend.clone(),
                 job: job.clone(),
             };
-            let result = core::execute(&backend, request, job, move |processed, total| {
+            let result = core::execute(&backend, *request, job, move |processed, total| {
                 if let Some(callback) = progress {
                     callback(processed, total);
                 }

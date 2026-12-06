@@ -486,6 +486,12 @@ Private keys in the NKPR v1 and v2 formats (written by NekoKEM 5.2 and earlier) 
 ./nekokem export-legacy-private-key private-for-5.2.enc
 ```
 
+`change-password` changes the private key's password; the keys and fingerprint stay the same. It asks for the current password, then the new one twice, and rewrites the key as NKPR v3 under the new password. Without arguments it works on the key pair in `keys/`; like `upgrade-key` it also takes a public and a private key path. Run `upgrade-key` first for a 4.x key.
+
+```sh
+./nekokem change-password
+```
+
 The output path cannot be a key file the operation uses: decryption cannot write over the private key, and encryption cannot write over any public key. Public-key reads refuse symbolic links. Existing regular files are compared by identity, so aliases such as `./keys/../keys/private.key.enc` naming the same file are refused. This check does not promise isolation from every path-resolution alias or external writers that ignore locks.
 
 Commands can use the corresponding PEM keys from other locations:

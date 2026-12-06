@@ -898,7 +898,8 @@ static int win_lock_pair(const char *first, const char *second, HANDLE locks[2])
            win_pair_lock_wait(locks[!swap], swap ? first : second);
 }
 
-static int win_commit_pair(AtomicFile *first, AtomicFile *second, int replace)
+static int win_commit_pair(AtomicFile *first, AtomicFile *second, int replace,
+                           AtomicPairCheck check, void *context)
 {
     AtomicFile *files[2] = {first, second};
     HANDLE old[2] = {INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE};
@@ -920,6 +921,10 @@ static int win_commit_pair(AtomicFile *first, AtomicFile *second, int replace)
              _wcsicmp(wcsrchr(a->path.full,L'\\'),wcsrchr(b->path.full,L'\\')) == 0)) goto cleanup;
         /* Held through publication, rollback and backup cleanup, as on POSIX. */
         if (!win_lock_pair(first->final_path, second->final_path, locks)) goto cleanup;
+    }
+    if (check != NULL && (second == NULL || !check(context))) {
+        errno = EAGAIN;
+        goto cleanup;
     }
     for (size_t i = 0; i < count; ++i) {
         WinAtomic *state = files[i]->platform_state;
@@ -1113,12 +1118,18 @@ cleanup:
 
 int atomic_file_commit_pair(AtomicFile *first, AtomicFile *second)
 {
-    return win_commit_pair(first, second, 1);
+    return win_commit_pair(first, second, 1, NULL, NULL);
+}
+
+int atomic_file_commit_pair_checked(AtomicFile *first, AtomicFile *second,
+                                    AtomicPairCheck check, void *context)
+{
+    return win_commit_pair(first, second, 1, check, context);
 }
 
 int atomic_file_commit_pair_new(AtomicFile *first, AtomicFile *second)
 {
-    return win_commit_pair(first, second, 0);
+    return win_commit_pair(first, second, 0, NULL, NULL);
 }
 
 int atomic_file_commit(AtomicFile *file)
