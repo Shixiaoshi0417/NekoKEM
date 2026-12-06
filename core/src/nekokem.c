@@ -6,13 +6,19 @@
 #include "identity.h"
 #include "private_key.h"
 #include "secure_mem.h"
+#include "windows_io.h"
 
 #include <limits.h>
 #include <openssl/evp.h>
+#include <openssl/rand.h>
 #include <openssl/x509.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 static int valid_path(const char *path)
 {
@@ -444,4 +450,198 @@ int nekokem_private_key_requires_password(const char *private_key_path)
     encrypted = private_key_data_is_protected(magic, sizeof(magic));
     secure_mem_clear(magic, sizeof(magic));
     return encrypted;
+}
+
+typedef struct {
+    NekoKEMProgressCallback callback;
+    void *user_data;
+    uint64_t offset;
+    uint64_t total;
+} ReencryptProgress;
+
+/* Both passes report into one range: decryption first, then encryption. */
+static int reencrypt_progress(uint64_t processed, uint64_t total, void *user_data)
+{
+    ReencryptProgress *progress = user_data;
+
+    if (progress->callback == NULL) {
+        return 1;
+    }
+    if (progress->total == 0U) {
+        progress->total = total > UINT64_MAX / 2U ? UINT64_MAX : total * 2U;
+    }
+    if (processed > total) {
+        processed = total;
+    }
+    return progress->callback(progress->offset + processed > progress->total
+                                  ? progress->total
+                                  : progress->offset + processed,
+                              progress->total, progress->user_data);
+}
+
+/* "<directory>/.nekokem-reencrypt-<32 hex digits>", or NULL. */
+static char *reencrypt_work_path(const char *work_directory,
+                                 const char *output_path)
+{
+    static const char prefix[] = ".nekokem-reencrypt-";
+    static const char hex[] = "0123456789abcdef";
+    unsigned char random[16];
+    size_t directory_len;
+    size_t index;
+    char *path;
+    char *cursor;
+
+    if (work_directory != NULL) {
+        directory_len = strlen(work_directory);
+    } else {
+        const char *slash = strrchr(output_path, '/');
+#ifdef _WIN32
+        const char *backslash = strrchr(output_path, '\\');
+
+        if (backslash != NULL && (slash == NULL || backslash > slash)) {
+            slash = backslash;
+        }
+#endif
+        work_directory = slash != NULL ? output_path : ".";
+        directory_len = slash != NULL ? (size_t)(slash - output_path) : 1U;
+        if (slash == output_path) {
+            directory_len = 1U; /* the root directory "/" */
+        }
+    }
+    if (directory_len == 0U ||
+        RAND_bytes(random, (int)sizeof(random)) != 1) {
+        fprintf(stderr, file_message("Cannot prepare a private work file\n"));
+        return NULL;
+    }
+    path = malloc(directory_len + 1U + sizeof(prefix) - 1U +
+                  2U * sizeof(random) + 1U);
+    if (path == NULL) {
+        fprintf(stderr, file_message("Cannot prepare a private work file\n"));
+        return NULL;
+    }
+    memcpy(path, work_directory, directory_len);
+    cursor = path + directory_len;
+    if (cursor[-1] != '/' && cursor[-1] != '\\') {
+        *cursor++ = '/';
+    }
+    memcpy(cursor, prefix, sizeof(prefix) - 1U);
+    cursor += sizeof(prefix) - 1U;
+    for (index = 0U; index < sizeof(random); ++index) {
+        *cursor++ = hex[random[index] >> 4];
+        *cursor++ = hex[random[index] & 0x0FU];
+    }
+    *cursor = '\0';
+    return path;
+}
+
+static void reencrypt_remove_work_file(const char *path)
+{
+#ifdef _WIN32
+    (void)windows_delete_regular(path);
+#else
+    (void)unlink(path);
+#endif
+}
+
+int nekokem_reencrypt_file_with_progress(
+    const char *input_path,
+    const char *output_path,
+    const char *const *public_key_paths,
+    size_t public_key_count,
+    const NekoKEMReencryptOptions *options,
+    NekoKEMVerifyResult *verify_result,
+    NekoKEMEncryptResult *encrypt_result,
+    NekoKEMProgressCallback progress_callback,
+    void *progress_user_data)
+{
+    NekoKEMVerifyPolicy policy = {sizeof(policy), 0U, NULL, 0U, NULL};
+    NekoKEMVerifyResult verified;
+    NekoKEMEncryptOptions encrypt_options;
+    ReencryptProgress progress = {progress_callback, progress_user_data, 0U, 0U};
+    char *work_path = NULL;
+    int previous_no_replace;
+    int result;
+
+    memset(&verified, 0, sizeof(verified));
+    verified.struct_size = sizeof(verified);
+    if (encrypt_result != NULL &&
+        encrypt_result->struct_size >= sizeof(*encrypt_result)) {
+        encrypt_result->format_version = 0;
+        encrypt_result->signed_by_sender = 0;
+    }
+    if (options == NULL || options->struct_size < sizeof(*options) ||
+        (options->flags & ~(uint32_t)(NEKOKEM_REENCRYPT_UNSIGNED |
+                                      NEKOKEM_REENCRYPT_LEGACY_PRIVATE_KEY |
+                                      NEKOKEM_REENCRYPT_DROP_NAME)) != 0U ||
+        (verify_result != NULL &&
+         verify_result->struct_size < sizeof(*verify_result)) ||
+        (encrypt_result != NULL &&
+         encrypt_result->struct_size < sizeof(*encrypt_result))) {
+        fprintf(stderr, file_message("Invalid NekoKEM re-encryption options\n"));
+        return NEKOKEM_OPERATION_ERROR;
+    }
+    if (!valid_path(input_path) || !valid_path(output_path) ||
+        !valid_path(options->private_key_path) ||
+        (options->work_directory != NULL && options->work_directory[0] == '\0')) {
+        fprintf(stderr, file_message("NekoKEM Core received an empty file path\n"));
+        return NEKOKEM_OPERATION_ERROR;
+    }
+    if (public_key_paths == NULL || public_key_count == 0U ||
+        public_key_count > NEKOKEM_MAX_RECIPIENTS) {
+        fprintf(stderr, file_message("Invalid recipient public-key list\n"));
+        return NEKOKEM_OPERATION_ERROR;
+    }
+    if (options->policy != NULL) {
+        policy = *options->policy;
+    }
+    if ((options->flags & NEKOKEM_REENCRYPT_LEGACY_PRIVATE_KEY) != 0U) {
+        policy.flags |= NEKOKEM_VERIFY_LEGACY_PRIVATE_KEY;
+    }
+    work_path = reencrypt_work_path(options->work_directory, output_path);
+    if (work_path == NULL) {
+        return NEKOKEM_OPERATION_ERROR;
+    }
+
+    /* A name collision fails instead of replacing someone else's file. */
+    previous_no_replace = file_set_output_no_replace(1);
+    result = nekokem_decrypt_file_verified_with_progress(
+        input_path, work_path, options->private_key_path, options->password,
+        options->password_len, &policy, &verified, reencrypt_progress,
+        &progress);
+    (void)file_set_output_no_replace(previous_no_replace);
+    if (verify_result != NULL) {
+        size_t size = verify_result->struct_size;
+
+        memcpy(verify_result, &verified, sizeof(verified));
+        verify_result->struct_size = size;
+    }
+    if (result != NEKOKEM_OPERATION_SUCCESS) {
+        goto cleanup;
+    }
+
+    memset(&encrypt_options, 0, sizeof(encrypt_options));
+    encrypt_options.struct_size = sizeof(encrypt_options);
+    encrypt_options.sender_private_key_path = options->private_key_path;
+    encrypt_options.password = options->password;
+    encrypt_options.password_len = options->password_len;
+    if ((options->flags & NEKOKEM_REENCRYPT_UNSIGNED) != 0U) {
+        encrypt_options.flags |= NEKOKEM_ENCRYPT_UNSIGNED;
+    }
+    if ((options->flags & NEKOKEM_REENCRYPT_LEGACY_PRIVATE_KEY) != 0U) {
+        encrypt_options.flags |= NEKOKEM_ENCRYPT_LEGACY_SENDER_KEY;
+    }
+    if ((options->flags & NEKOKEM_REENCRYPT_DROP_NAME) == 0U &&
+        verified.original_name[0] != '\0') {
+        encrypt_options.original_name = verified.original_name;
+    }
+    progress.offset = progress.total / 2U;
+    result = nekokem_encrypt_file_v5_with_progress(
+        work_path, output_path, public_key_paths, public_key_count,
+        &encrypt_options, encrypt_result, reencrypt_progress, &progress);
+
+cleanup:
+    reencrypt_remove_work_file(work_path);
+    free(work_path);
+    secure_mem_clear(&verified, sizeof(verified));
+    return result;
 }
