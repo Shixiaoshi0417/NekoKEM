@@ -33,6 +33,15 @@ fun encryptedDocumentRequest(
     mimeType = BINARY_MIME_TYPE,
 )
 
+/** A re-encrypted file keeps its name, with ".nkem" added when it had none. */
+fun reencryptedDocumentRequest(
+    inputName: String,
+    defaultName: String,
+): SaveDocumentRequest = SaveDocumentRequest(
+    displayName = reencryptedOutputName(inputName, defaultName),
+    mimeType = BINARY_MIME_TYPE,
+)
+
 /**
  * Suggests the name a signed file recorded when it has one, so the original
  * format comes back even after the container was renamed; otherwise the
@@ -79,6 +88,11 @@ fun legacyPrivateKeyExportRequest(): SaveDocumentRequest = SaveDocumentRequest(
 
 internal fun encryptedOutputName(inputName: String, defaultName: String): String =
     safeDocumentName(inputName, defaultName) + NKEM_EXTENSION
+
+internal fun reencryptedOutputName(inputName: String, defaultName: String): String {
+    val safeName = safeDocumentName(inputName, defaultName)
+    return if (safeName.endsWith(NKEM_EXTENSION, ignoreCase = true)) safeName else safeName + NKEM_EXTENSION
+}
 
 internal fun decryptedOutputName(
     inputName: String,

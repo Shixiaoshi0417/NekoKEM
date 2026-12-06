@@ -385,6 +385,11 @@ static void print_usage(FILE *output, const char *program)
             "[--require-signature] [--require-trusted] "
             "[--save-signer <signer.key>] [--legacy-private-key] "
             "<input_file> <output_file> <private.key|private.key.enc>\n"
+            "  %s reencrypt hybrid [--key <private.key.enc>] "
+            "[--legacy-private-key] [--unsigned] [--drop-name] "
+            "[--trust <public.key>]... [--require-signature] "
+            "[--require-trusted] "
+            "<input_file> <output_file> <public.key> [<public.key> ...]\n"
             "  %s upgrade-key [[--legacy-private-key] <public.key> <private.key.enc>]\n"
             "  %s change-password [[--legacy-private-key] <public.key> <private.key.enc>]\n"
             "  %s export-legacy-public-key <public.key> <output.key>\n"
@@ -392,11 +397,15 @@ static void print_usage(FILE *output, const char *program)
             "  %s fingerprint <public.key>\n"
             "Encryption signs with keys/private.key.enc unless --sign-key or "
             "--unsigned is given.\n"
+            "Re-encryption opens the file with keys/private.key.enc (or --key) "
+            "and encrypts it again for the listed keys; the output may be the "
+            "input file.\n"
             "A private key in the NKPR v1 or v2 format opens only at "
             "keys/private.key.enc or with --legacy-private-key.\n"),
             safe_program, safe_program, safe_program, safe_program,
             safe_program, safe_program, safe_program, safe_program,
-            safe_program, safe_program, safe_program, safe_program);
+            safe_program, safe_program, safe_program, safe_program,
+            safe_program);
     fputs(file_message(
         "  --help                 Show this help\n"
         "  --lang LANGUAGE        Override language for this command\n"
@@ -828,6 +837,92 @@ int cli_run_hybrid_decrypt(const char *input_path,
     if (verify->save_signer_path != NULL) {
         printf(file_message("Saved the signer's public key: %s\n"),
                file_display_safe_path(verify->save_signer_path));
+    }
+    suggest_key_update(private_key_path, legacy);
+    success = 1;
+
+cleanup:
+    password_buffer_cleanup(&password);
+    return success;
+}
+
+int cli_run_hybrid_reencrypt(const char *input_path,
+                             const char *output_path,
+                             const char *const *public_key_paths,
+                             size_t public_key_count,
+                             const char *private_key_path,
+                             const CliReencryptOptions *reencrypt)
+{
+    PasswordBuffer password = {0};
+    NekoKEMVerifyPolicy policy;
+    NekoKEMReencryptOptions options;
+    NekoKEMVerifyResult verified;
+    NekoKEMEncryptResult written;
+    int accept_legacy = 0;
+    int legacy = 0;
+    int exists = 0;
+    int status;
+    int success = 0;
+
+    memset(&policy, 0, sizeof(policy));
+    memset(&options, 0, sizeof(options));
+    memset(&verified, 0, sizeof(verified));
+    memset(&written, 0, sizeof(written));
+    policy.struct_size = sizeof(policy);
+    options.struct_size = sizeof(options);
+    verified.struct_size = sizeof(verified);
+    written.struct_size = sizeof(written);
+    policy.flags = (reencrypt->require_signature != 0
+                        ? NEKOKEM_VERIFY_REQUIRE_SIGNATURE
+                        : 0U) |
+                   (reencrypt->require_trusted != 0
+                        ? NEKOKEM_VERIFY_REQUIRE_TRUSTED
+                        : 0U);
+    policy.trusted_signer_paths = reencrypt->trusted_paths;
+    policy.trusted_signer_count = reencrypt->trusted_count;
+    if (private_key_path == NULL) {
+        private_key_path = PROTECTED_PRIVATE_KEY_PATH;
+    }
+    if (!file_path_exists(private_key_path, &exists)) {
+        print_system_error("Cannot check the key file path");
+        goto cleanup;
+    }
+    if (exists == 0) {
+        fprintf(stderr, file_message("Private key not found: %s\n"),
+                file_display_safe_path(private_key_path));
+        goto cleanup;
+    }
+    if (!legacy_key_allowed(private_key_path, reencrypt->legacy_private_key,
+                            &accept_legacy, &legacy) ||
+        !read_existing_password(private_key_path, &password)) {
+        goto cleanup;
+    }
+    options.flags = (reencrypt->unsigned_output != 0
+                         ? NEKOKEM_REENCRYPT_UNSIGNED
+                         : 0U) |
+                    (accept_legacy ? NEKOKEM_REENCRYPT_LEGACY_PRIVATE_KEY
+                                   : 0U) |
+                    (reencrypt->drop_name != 0 ? NEKOKEM_REENCRYPT_DROP_NAME
+                                               : 0U);
+    options.private_key_path = private_key_path;
+    options.password = password.data;
+    options.password_len = password.length;
+    options.policy = &policy;
+    status = nekokem_reencrypt_file_with_progress(
+        input_path, output_path, public_key_paths, public_key_count, &options,
+        &verified, &written, NULL, NULL);
+    password_buffer_cleanup(&password);
+    if (status != NEKOKEM_OPERATION_SUCCESS) {
+        goto cleanup;
+    }
+    printf(file_message("Re-encrypted NKEM v%d as NKEM v%d for %zu recipient(s) %s -> %s\n"),
+           verified.format_version, written.format_version, public_key_count,
+           file_display_safe_path(input_path),
+           file_display_safe_path(output_path));
+    print_signature_status(&verified, reencrypt->trusted_paths);
+    if (written.format_version != 5) {
+        fputs(file_message("Warning: this file is not signed; recipients cannot confirm that it came from you.\n"),
+              stderr);
     }
     suggest_key_update(private_key_path, legacy);
     success = 1;

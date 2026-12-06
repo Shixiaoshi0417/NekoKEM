@@ -120,6 +120,13 @@ class PreparedEncryption internal constructor(
     }
 }
 
+data class PreparedReencryptionResult(
+    val code: Int,
+    val prepared: PreparedEncryption?,
+    /** Core's report on the file that was opened. */
+    val signature: SignatureReport? = null,
+)
+
 data class PreparedKeyExportResult(
     val code: Int,
     val prepared: PreparedKeyExport?,
@@ -435,6 +442,81 @@ class SafFileWorkflow(
         removeWorkspace(prepared.workspace)
     }
 
+
+    /**
+     * Encrypts an already encrypted file again for the ticked recipients with
+     * this device's own key, in one private workspace: the decrypted data
+     * never leaves it and is gone before this returns. The result is saved
+     * like an encryption. Takes ownership of [password] and of every snapshot.
+     */
+    fun prepareReencryption(
+        source: Uri,
+        password: ByteArray,
+        progress: CancellableProgressCallback,
+        includeOwn: Boolean,
+        recipients: List<TemporaryPublicKey>,
+        trustedKeys: List<TemporaryPublicKey> = emptyList(),
+        requireSignature: Boolean = false,
+        unsigned: Boolean = false,
+        recordName: Boolean = true,
+    ): PreparedReencryptionResult {
+        var workspace: File? = null
+        var stagedInput: File? = null
+        var stagedOutput: File? = null
+        var prepared: PreparedEncryption? = null
+        var result = LocalKeyManager.RESULT_STORAGE_ERROR
+        var signature: SignatureReport? = null
+
+        try {
+            val directory = if (password.isEmpty()) null else createWorkspace()
+            workspace = directory
+            if (password.isEmpty()) {
+                result = NativeBridge.RESULT_INVALID_ARGUMENT
+            } else if (directory != null) {
+                stagedInput = createPrivateTemporaryFile(DECRYPT_INPUT_PREFIX, directory)
+                stagedOutput = createPrivateTemporaryPath(ENCRYPT_OUTPUT_PREFIX, directory)
+                if (copyUriToFile(source, stagedInput, MAX_CONTAINER_BYTES, progress)) {
+                    val outcome = keyManager.reencryptFileForSelection(
+                        stagedInput,
+                        stagedOutput,
+                        includeOwn,
+                        recipients,
+                        password.copyOf(),
+                        progress,
+                        directory,
+                        trustedKeys.map { it.file },
+                        requireSignature,
+                        unsigned,
+                        recordName,
+                    )
+                    result = outcome.code
+                    signature = outcome.signature
+                    if (result == NativeBridge.RESULT_SUCCESS && progress.isCancelled()) {
+                        result = NativeBridge.RESULT_CANCELLED
+                    } else if (result == NativeBridge.RESULT_SUCCESS) {
+                        prepared = PreparedEncryption(stagedOutput, workspace).also {
+                            it.signed = outcome.signed
+                        }
+                        stagedOutput = null
+                    }
+                } else {
+                    result = cancelledOrStorageError(progress)
+                }
+            }
+        } catch (_: Exception) {
+            result = LocalKeyManager.RESULT_STORAGE_ERROR
+        } finally {
+            password.fill(0)
+            clearAndDelete(stagedInput)
+            clearAndDelete(stagedOutput)
+            if (prepared == null) {
+                removeWorkspace(workspace)
+            }
+            recipients.forEach { discardTemporaryPublicKey(it) }
+            trustedKeys.forEach { discardTemporaryPublicKey(it) }
+        }
+        return PreparedReencryptionResult(result, prepared, if (prepared != null) signature else null)
+    }
 
     /**
      * Takes ownership of [password]. Authentication and GCM verification are

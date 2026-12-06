@@ -305,7 +305,7 @@ struct FeedbackSections: View {
                 if result.canVerify == false { Text(state.t("legacyKeyHint")).font(.footnote).foregroundStyle(danger) }
                 if result.keyUpdated { Text(state.t("keyUpdated")).font(.footnote) }
             } header: {
-                Text(state.t(state.successMessage)).foregroundStyle(state.successMessage == "encryptedUnsigned" ? danger : Color.secondary)
+                Text(state.t(state.successMessage)).foregroundStyle(["encryptedUnsigned", "reencryptedUnsigned"].contains(state.successMessage) ? danger : Color.secondary)
             }
             if let signature = result.signature {
                 let title = signature.status == "trusted" ? "signatureTrusted" : (signature.status == "untrusted" ? "signatureUntrusted" : "signatureNone")
@@ -359,6 +359,7 @@ private struct PhoneFilesPage: View {
                 }
                 .controlSize(.large)
                 .padding(.vertical, 4)
+                ActionRow(title: state.t("reencryptAction")) { state.reencrypt() }.disabled(!state.editable || !chosen)
                 if state.unsigned { Text(state.t("unsignedWarning")).font(.footnote).foregroundStyle(danger) }
             }
             Section {
@@ -654,7 +655,7 @@ private struct PhoneRecipientSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(state.t("cancel")) { state.closeRecipients() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if warned { Button(state.t("encryptAnyway"), role: .destructive) { state.confirmRecipients() }.disabled(!state.editable) }
-                    else { Button(state.t("encryptAction")) { state.confirmRecipients() }.fontWeight(.semibold).disabled(!state.editable || state.recipientCount == 0) }
+                    else { Button(state.t(state.fileAction == .reencrypt ? "reencryptAction" : "encryptAction")) { state.confirmRecipients() }.fontWeight(.semibold).disabled(!state.editable || state.recipientCount == 0) }
                 }
             }
         }
@@ -667,7 +668,7 @@ private struct PhonePasswordSheet: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let encrypting = state.fileAction == .encrypt
+        let action = state.fileAction == .encrypt ? "encryptAction" : state.fileAction == .reencrypt ? "reencryptAction" : "decryptAction"
         NavigationStack {
             Form {
                 Section {
@@ -684,7 +685,7 @@ private struct PhonePasswordSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(state.t("cancel")) { state.cancelPassword() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(state.t(encrypting ? "encryptAction" : "decryptAction")) { state.confirmPassword() }.fontWeight(.semibold).disabled(!state.editable)
+                    Button(state.t(action)) { state.confirmPassword() }.fontWeight(.semibold).disabled(!state.editable)
                 }
             }
         }

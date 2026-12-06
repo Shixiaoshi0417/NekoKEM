@@ -489,12 +489,21 @@ class AppState(
     fun restoreDefaultKey() { if (!locked) otherPrivateKey = "" }
     fun encrypt() = begin(Kind.Encrypt)
     fun decrypt() = begin(Kind.Decrypt)
+    /** Opens the chosen encrypted file with the user's own key and encrypts it for other recipients. */
+    fun reencrypt() = begin(Kind.Reencrypt)
 
     private fun begin(action: Kind) {
         if (locked || !loaded || view != View.Files) return
         discardStaged(); resetFeedback(); closeRecipientsNow(); clear(password)
         if (input.isEmpty()) { failure = invalid("invalid-path", "input"); return }
-        if (action == Kind.Encrypt) {
+        if (action == Kind.Reencrypt) {
+            // The file is opened, and signed, with the user's own private key only.
+            if (otherPrivateKey.isNotEmpty()) { failure = invalid("reencrypt-own-key", "otherPrivateKey"); return }
+            if (signKeyPath.isEmpty()) { failure = invalid("sign-key-missing", "signKeyPath"); return }
+            fileAction = action
+            choosingRecipients = true
+            scope.launch { refreshContacts() }
+        } else if (action == Kind.Encrypt) {
             // Signing is never skipped silently: it needs the user's own private key.
             if (!unsigned && signKeyPath.isEmpty()) { failure = invalid("sign-key-missing", "signKeyPath"); return }
             fileAction = action
@@ -520,7 +529,8 @@ class AppState(
         if (failure != null) return
         if (unverifiedChosen.isNotEmpty() && !unverifiedWarned) { unverifiedWarned = true; return }
         choosingRecipients = false
-        if (signing) askingPassword = true else runFile()
+        // Re-encryption always opens the file with the private key.
+        if (signing || fileAction == Kind.Reencrypt) askingPassword = true else runFile()
     }
 
     fun confirmPassword() {
@@ -538,7 +548,8 @@ class AppState(
 
     private fun runFile() {
         val action = fileAction ?: return
-        val encrypting = action == Kind.Encrypt
+        val reencrypting = action == Kind.Reencrypt
+        val encrypting = action == Kind.Encrypt || reencrypting
         val sign = encrypting && !unsigned
         val chosen = if (encrypting) selectedContacts else emptyList()
         val own = encrypting && ownSelected
@@ -550,10 +561,10 @@ class AppState(
         val request = OperationRequest(
             id = jobId, kind = action, input = source,
             keyPath = if (encrypting) (if (own) ownPublicKey else "") else decryptKey,
-            password = if (sign || !encrypting) password.text else "",
+            password = if (sign || !encrypting || reencrypting) password.text else "",
             contacts = chosen.map { it.id }, keyPaths = others,
-            signKeyPath = if (sign) signKeyPath else "", unsigned = encrypting && unsigned,
-            requireSignature = !encrypting && requireSignature, omitName = sign && !recordName, stage = true,
+            signKeyPath = if (sign || reencrypting) signKeyPath else "", unsigned = encrypting && unsigned,
+            requireSignature = (!encrypting || reencrypting) && requireSignature, omitName = sign && !recordName, stage = true,
         )
         scope.launch {
             var unavailable = false
@@ -595,7 +606,9 @@ class AppState(
             // "..nkem" would leave "." and "...nkem" "..", which are no file names.
             val plain = name.removeSuffix(".nkem").takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
             // A signed file restores the name it recorded, even after a rename.
-            val suggested = if (item.kind == Kind.Encrypt) "$name.nkem"
+            // A re-encrypted file keeps its name.
+            val suggested = if (item.kind == Kind.Reencrypt) (if (name.endsWith(".nkem")) name else "$name.nkem")
+                else if (item.kind == Kind.Encrypt) "$name.nkem"
                 else item.outcome.originalName ?: if (plain != name) plain else "decrypted-$name"
             // The decrypt folder takes the file under a free name; when it cannot
             // be written, the staged file stays and the save dialog asks.
@@ -621,6 +634,7 @@ class AppState(
             result = item.outcome.copy(output = destination)
             recipients = item.contacts; ownRecipient = item.own; otherRecipients = item.others
             successMessage = when {
+                item.kind == Kind.Reencrypt -> if (item.outcome.format == 5) "reencryptedSigned" else "reencryptedUnsigned"
                 item.kind != Kind.Encrypt -> "success"
                 item.outcome.format == 5 -> "encryptedSigned"
                 else -> "encryptedUnsigned"

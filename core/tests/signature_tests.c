@@ -16,6 +16,8 @@
 #include <stdlib.h>
 #include <string.h>
 #ifndef _WIN32
+#include <dirent.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -55,7 +57,7 @@ static const char *const fixtures[] = {
     "v5.nkem", "v5-multi.nkem", "v5-empty.nkem", "v3.nkem", "v4.nkem",
     "old-v4.nkem", "bad.nkem", "out.bin", "upgraded.nkem", "legacy-to.nkem",
     "b-key.copy", "c-pub.copy", "b-hard.key", "b-link.key", "here",
-    "big.bin", "big.nkem",
+    "big.bin", "big.nkem", "re-src.nkem", "re.nkem", "re-out.nkem", "re-work",
 };
 
 static int write_bytes(const char *path, const void *bytes, size_t length)
@@ -1354,12 +1356,227 @@ static int test_file_info(void)
     return 1;
 }
 
+/* Whether a re-encryption work file is left in directory. */
+static int work_file_left(const char *directory)
+{
+#ifndef _WIN32
+    DIR *stream = opendir(directory);
+    struct dirent *entry;
+    int found = 0;
+
+    if (stream == NULL) {
+        return 1;
+    }
+    while ((entry = readdir(stream)) != NULL) {
+        if (strncmp(entry->d_name, ".nekokem-reencrypt-", 19U) == 0) {
+            found = 1;
+        }
+    }
+    (void)closedir(stream);
+    return found;
+#else
+    (void)directory;
+    return 0;
+#endif
+}
+
+typedef struct {
+    uint64_t last;
+    uint64_t total;
+    unsigned int calls;
+    unsigned int cancel_after;
+    int monotonic;
+} ReencryptProgressLog;
+
+static int log_progress(uint64_t processed, uint64_t total, void *user_data)
+{
+    ReencryptProgressLog *log = user_data;
+
+    if (processed < log->last || processed > total ||
+        (log->total != 0U && total != log->total)) {
+        log->monotonic = 0;
+    }
+    log->last = processed;
+    log->total = total;
+    ++log->calls;
+    return log->cancel_after == 0U || log->calls < log->cancel_after;
+}
+
+static int reencrypt(const char *input, const char *output,
+                     const char *const *keys, size_t count,
+                     const char *private_path, int protected_key,
+                     uint32_t flags, const NekoKEMVerifyPolicy *policy,
+                     const char *work_directory, NekoKEMVerifyResult *verified,
+                     NekoKEMEncryptResult *written,
+                     ReencryptProgressLog *log)
+{
+    NekoKEMReencryptOptions options;
+
+    memset(&options, 0, sizeof(options));
+    options.struct_size = sizeof(options);
+    options.flags = flags;
+    options.private_key_path = private_path;
+    options.password = protected_key ? password : NULL;
+    options.password_len = protected_key ? sizeof(password) - 1U : 0U;
+    options.policy = policy;
+    options.work_directory = work_directory;
+    memset(verified, 0, sizeof(*verified));
+    verified->struct_size = sizeof(*verified);
+    memset(written, 0, sizeof(*written));
+    written->struct_size = sizeof(*written);
+    return nekokem_reencrypt_file_with_progress(
+        input, output, keys, count, &options, verified, written,
+        log != NULL ? log_progress : NULL, log);
+}
+
+static int test_reencrypt(void)
+{
+    static const char name[] = "\xE5\x90\x88\xE5\x90\x8C.pdf";
+    const char *to_b[] = {"b.pub"};
+    const char *to_c[] = {"c.pub"};
+    const char *to_bc[] = {"b.pub", "c.pub"};
+    const char *trusted[] = {"c.pub"};
+    char signer_a[NEKOKEM_FINGERPRINT_STRING_SIZE];
+    char signer_b[NEKOKEM_FINGERPRINT_STRING_SIZE];
+    NekoKEMEncryptOptions options = sign_with("a.key", 1);
+    NekoKEMEncryptResult first = {sizeof(first), 0, 0};
+    NekoKEMVerifyPolicy policy;
+    NekoKEMVerifyResult verified;
+    NekoKEMVerifyResult result;
+    NekoKEMEncryptResult written;
+    ReencryptProgressLog log;
+
+    CHECK(fingerprint_of("a.pub", signer_a));
+    CHECK(fingerprint_of("b.pub", signer_b));
+    options.original_name = name;
+    CHECK(nekokem_encrypt_file_v5_with_progress("plain.bin", "re-src.nkem",
+                                                to_b, 1U, &options, &first,
+                                                NULL, NULL) ==
+          NEKOKEM_OPERATION_SUCCESS);
+
+    /* For a new recipient, signed by the one re-encrypting, name kept. */
+    memset(&log, 0, sizeof(log));
+    log.monotonic = 1;
+    CHECK(reencrypt("re-src.nkem", "re.nkem", to_c, 1U, "b.key", 0, 0U, NULL,
+                    NULL, &verified, &written, &log) ==
+          NEKOKEM_OPERATION_SUCCESS);
+    CHECK(verified.format_version == 5);
+    CHECK(verified.signature_status == NEKOKEM_SIGNATURE_VALID_UNTRUSTED);
+    CHECK(strcmp(verified.signer_fingerprint, signer_a) == 0);
+    CHECK(strcmp(verified.original_name, name) == 0);
+    CHECK(written.format_version == 5 && written.signed_by_sender == 1);
+    CHECK(log.monotonic && log.calls > 2U && log.last == log.total &&
+          log.total == 2U * DATA_SIZE);
+    CHECK(!work_file_left("."));
+    CHECK(verify("re.nkem", "c.key", 0, NULL, &result) ==
+          NEKOKEM_OPERATION_SUCCESS);
+    CHECK(same_file("out.bin", "plain.bin"));
+    CHECK(strcmp(result.signer_fingerprint, signer_b) == 0);
+    CHECK(strcmp(result.original_name, name) == 0);
+    CHECK(verify("re.nkem", "b.key", 0, NULL, &result) ==
+          NEKOKEM_OPERATION_ERROR);
+    CHECK(!exists("out.bin"));
+
+    /* Dropping the name, unsigned v3 and v4, and a separate work directory. */
+    CHECK(ensure_directory("re-work", 0700));
+    CHECK(reencrypt("re-src.nkem", "re-out.nkem", to_c, 1U, "b.key", 0,
+                    NEKOKEM_REENCRYPT_DROP_NAME, NULL, "re-work", &verified,
+                    &written, NULL) == NEKOKEM_OPERATION_SUCCESS);
+    CHECK(!work_file_left("re-work"));
+    CHECK(verify("re-out.nkem", "c.key", 0, NULL, &result) ==
+          NEKOKEM_OPERATION_SUCCESS);
+    CHECK(result.original_name[0] == '\0');
+    CHECK(reencrypt("re-src.nkem", "re-out.nkem", to_c, 1U, "b.key", 0,
+                    NEKOKEM_REENCRYPT_UNSIGNED, NULL, NULL, &verified,
+                    &written, NULL) == NEKOKEM_OPERATION_SUCCESS);
+    CHECK(written.format_version == 3 && written.signed_by_sender == 0);
+    CHECK(reencrypt("re-src.nkem", "re-out.nkem", to_bc, 2U, "b.key", 0,
+                    NEKOKEM_REENCRYPT_UNSIGNED, NULL, NULL, &verified,
+                    &written, NULL) == NEKOKEM_OPERATION_SUCCESS);
+    CHECK(written.format_version == 4);
+    CHECK(verify("re-out.nkem", "c.key", 0, NULL, &result) ==
+          NEKOKEM_OPERATION_SUCCESS);
+    CHECK(same_file("out.bin", "plain.bin"));
+
+    /* In place: the input is replaced only after everything succeeded. */
+    CHECK(copy_file("re.nkem", "re-out.nkem"));
+    CHECK(reencrypt("re-out.nkem", "re-out.nkem", to_b, 1U, "c.key", 0,
+                    NEKOKEM_REENCRYPT_UNSIGNED, NULL, NULL, &verified,
+                    &written, NULL) == NEKOKEM_OPERATION_SUCCESS);
+    CHECK(verify("re-out.nkem", "b.key", 0, NULL, &result) ==
+          NEKOKEM_OPERATION_SUCCESS);
+    CHECK(same_file("out.bin", "plain.bin"));
+    CHECK(verify("re-out.nkem", "c.key", 0, NULL, &result) ==
+          NEKOKEM_OPERATION_ERROR);
+
+    /* A two-component key cannot sign, so nothing is written. */
+    CHECK(copy_file("re.nkem", "re-out.nkem"));
+    CHECK(reencrypt("re-out.nkem", "re-out.nkem", to_b, 1U, "c.key", 0, 0U,
+                    NULL, NULL, &verified, &written, NULL) ==
+          NEKOKEM_OPERATION_ERROR);
+    CHECK(same_file("re-out.nkem", "re.nkem"));
+    CHECK(!work_file_left("."));
+
+    /* Failures of the decryption leave no output and no work file. */
+    (void)remove("re-out.nkem");
+    CHECK(reencrypt("re.nkem", "re-out.nkem", to_b, 1U, "b.key", 0, 0U, NULL,
+                    NULL, &verified, &written, NULL) ==
+          NEKOKEM_OPERATION_ERROR);
+    policy = policy_of(NEKOKEM_VERIFY_REQUIRE_TRUSTED, trusted, 1U);
+    CHECK(reencrypt("re-src.nkem", "re-out.nkem", to_c, 1U, "b.key", 0, 0U,
+                    &policy, NULL, &verified, &written, NULL) ==
+          NEKOKEM_ERROR_SIGNER_NOT_TRUSTED);
+    CHECK(!exists("re-out.nkem"));
+    CHECK(!work_file_left("."));
+
+    /* Cancelling in either pass. */
+    memset(&log, 0, sizeof(log));
+    log.cancel_after = 2U;
+    CHECK(reencrypt("re-src.nkem", "re-out.nkem", to_c, 1U, "b.key", 0, 0U,
+                    NULL, NULL, &verified, &written, &log) ==
+          NEKOKEM_OPERATION_CANCELLED);
+    memset(&log, 0, sizeof(log));
+    log.cancel_after = 6U;
+    CHECK(reencrypt("re-src.nkem", "re-out.nkem", to_c, 1U, "b.key", 0, 0U,
+                    NULL, NULL, &verified, &written, &log) ==
+          NEKOKEM_OPERATION_CANCELLED);
+    CHECK(!exists("re-out.nkem"));
+    CHECK(!work_file_left("."));
+
+    /* The output never replaces the private key or a trusted key, even unsigned. */
+    CHECK(copy_file("b.key", "b-key.copy"));
+    CHECK(reencrypt("re-src.nkem", "b.key", to_c, 1U, "b.key", 0,
+                    NEKOKEM_REENCRYPT_UNSIGNED, NULL, NULL, &verified,
+                    &written, NULL) == NEKOKEM_OPERATION_ERROR);
+    CHECK(same_file("b.key", "b-key.copy"));
+    CHECK(copy_file("c.pub", "c-pub.copy"));
+    policy = policy_of(0U, trusted, 1U);
+    CHECK(reencrypt("re-src.nkem", "c.pub", to_b, 1U, "b.key", 0,
+                    NEKOKEM_REENCRYPT_UNSIGNED, &policy, NULL, &verified,
+                    &written, NULL) == NEKOKEM_OPERATION_ERROR);
+    CHECK(same_file("c.pub", "c-pub.copy"));
+    CHECK(!work_file_left("."));
+
+    /* Invalid requests fail before anything is read. */
+    CHECK(reencrypt("re-src.nkem", "re-out.nkem", to_c, 0U, "b.key", 0, 0U,
+                    NULL, NULL, &verified, &written, NULL) ==
+          NEKOKEM_OPERATION_ERROR);
+    CHECK(reencrypt("re-src.nkem", "re-out.nkem", to_c, 1U, "b.key", 0, 0x8U,
+                    NULL, NULL, &verified, &written, NULL) ==
+          NEKOKEM_OPERATION_ERROR);
+    CHECK(reencrypt("re-src.nkem", "re-out.nkem", to_c, 1U, "b.key", 0, 0U,
+                    NULL, "", &verified, &written, NULL) ==
+          NEKOKEM_OPERATION_ERROR);
+    CHECK(!exists("re-out.nkem"));
+    return 1;
+}
+
 static int run(void)
 {
     return test_identity_keys() && test_round_trips() &&
            test_signer_path_conflicts() && test_tampering() &&
            test_forgeries() && test_unsigned_and_options() && test_upgrade() &&
-           test_identity_decode() && test_file_info();
+           test_identity_decode() && test_file_info() && test_reencrypt();
 }
 
 int main(void)

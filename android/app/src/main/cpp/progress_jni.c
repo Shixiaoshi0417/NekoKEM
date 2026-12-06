@@ -841,3 +841,166 @@ cleanup:
     free(trusted_values);
     return (jint)result;
 }
+
+/*
+ * Encrypts an existing container again for public_key_paths with this
+ * device's own key: Core decrypts and verifies it under the same policy as
+ * a decryption, then writes it with a new file key, signed (v5) unless
+ * unsigned_output. The decrypted data only exists in work_directory during
+ * the call. report receives {input format, input signature status, trusted
+ * signer index, output format}; signer the input's v5 signer fingerprint.
+ */
+JNIEXPORT jint JNICALL
+Java_com_shixiaoshi0417_nekokem_nativecore_NativeBridge_nativeReencryptFileWithProgress(
+    JNIEnv *env,
+    jobject bridge,
+    jstring input_path,
+    jstring output_path,
+    jobjectArray public_key_paths,
+    jstring private_key_path,
+    jbyteArray password_array,
+    jobjectArray trusted_paths,
+    jboolean require_signature,
+    jboolean unsigned_output,
+    jboolean drop_name,
+    jstring work_directory,
+    jintArray report,
+    jobjectArray signer,
+    jobject callback)
+{
+    ProgressJniPath input = {0};
+    ProgressJniPath output = {0};
+    ProgressJniPath private_path = {0};
+    ProgressJniPath work = {0};
+    ProgressJniPath keys[NEKOKEM_MAX_RECIPIENTS] = {{0}};
+    const char *key_values[NEKOKEM_MAX_RECIPIENTS] = {0};
+    char **trusted_values = NULL;
+    ProgressJniCallback progress = {0};
+    NekoKEMVerifyPolicy policy = {0};
+    NekoKEMReencryptOptions options = {0};
+    NekoKEMVerifyResult verified = {0};
+    NekoKEMEncryptResult written = {0};
+    unsigned char *password = NULL;
+    size_t password_len = 0U;
+    jsize key_count = 0;
+    jsize acquired = 0;
+    jsize trusted_count = 0;
+    jint values[4];
+    int result;
+    int core_result;
+
+    (void)bridge;
+    if (report == NULL || signer == NULL ||
+        (*env)->GetArrayLength(env, report) != 4 ||
+        (*env)->GetArrayLength(env, signer) != 1) {
+        result = PROGRESS_JNI_INVALID_ARGUMENT;
+        goto cleanup;
+    }
+    trusted_values = calloc(NEKOKEM_MAX_TRUSTED_SIGNERS, sizeof(*trusted_values));
+    if (trusted_values == NULL) {
+        result = PROGRESS_JNI_ALLOCATION_ERROR;
+        goto cleanup;
+    }
+    result = progress_path_copies_acquire(env, trusted_paths,
+                                          NEKOKEM_MAX_TRUSTED_SIGNERS,
+                                          trusted_values, &trusted_count);
+    if (result != PROGRESS_JNI_SUCCESS) {
+        goto cleanup;
+    }
+    result = progress_paths_acquire(env, public_key_paths, 1,
+                                    NEKOKEM_MAX_RECIPIENTS, keys,
+                                    key_values, &key_count, &acquired);
+    if (result != PROGRESS_JNI_SUCCESS) {
+        goto cleanup;
+    }
+    result = progress_path_acquire(env, input_path, &input);
+    if (result != PROGRESS_JNI_SUCCESS) {
+        goto cleanup;
+    }
+    result = progress_path_acquire(env, output_path, &output);
+    if (result != PROGRESS_JNI_SUCCESS) {
+        goto cleanup;
+    }
+    result = progress_path_acquire(env, private_key_path, &private_path);
+    if (result != PROGRESS_JNI_SUCCESS) {
+        goto cleanup;
+    }
+    result = progress_path_acquire(env, work_directory, &work);
+    if (result != PROGRESS_JNI_SUCCESS) {
+        goto cleanup;
+    }
+    result = progress_password_copy(env, password_array,
+                                    &password, &password_len);
+    if (result != PROGRESS_JNI_SUCCESS) {
+        goto cleanup;
+    }
+    result = progress_callback_prepare(env, callback, &progress);
+    if (result != PROGRESS_JNI_SUCCESS) {
+        goto cleanup;
+    }
+    policy.struct_size = sizeof(policy);
+    policy.flags = require_signature == JNI_TRUE
+                       ? NEKOKEM_VERIFY_REQUIRE_SIGNATURE : 0U;
+    policy.trusted_signer_paths =
+        trusted_count > 0 ? (const char *const *)trusted_values : NULL;
+    policy.trusted_signer_count = (size_t)trusted_count;
+    options.struct_size = sizeof(options);
+    /* Only this device's own key re-encrypts; it may still be NKPR v1/v2. */
+    options.flags = NEKOKEM_REENCRYPT_LEGACY_PRIVATE_KEY |
+                    (unsigned_output == JNI_TRUE ? NEKOKEM_REENCRYPT_UNSIGNED
+                                                 : 0U) |
+                    (drop_name == JNI_TRUE ? NEKOKEM_REENCRYPT_DROP_NAME : 0U);
+    options.private_key_path = private_path.value;
+    options.password = password;
+    options.password_len = password_len;
+    options.policy = &policy;
+    options.work_directory = work.value;
+    verified.struct_size = sizeof(verified);
+    written.struct_size = sizeof(written);
+    core_result = nekokem_reencrypt_file_with_progress(
+        input.value, output.value, key_values, (size_t)key_count, &options,
+        &verified, &written, progress_callback_bridge, &progress);
+    result = (int)signature_result_to_jni(core_result, &progress);
+    if (result == PROGRESS_JNI_SUCCESS) {
+        values[0] = (jint)verified.format_version;
+        values[1] = (jint)verified.signature_status;
+        values[2] = verified.signature_status == NEKOKEM_SIGNATURE_TRUSTED
+                        ? (jint)verified.trusted_signer_index : -1;
+        values[3] = (jint)written.format_version;
+        (*env)->SetIntArrayRegion(env, report, 0, 4, values);
+        if ((*env)->ExceptionCheck(env) == JNI_TRUE) {
+            result = PROGRESS_JNI_JAVA_EXCEPTION;
+            goto cleanup;
+        }
+        if (verified.format_version == 5) {
+            jstring fingerprint =
+                (*env)->NewStringUTF(env, verified.signer_fingerprint);
+
+            if (fingerprint == NULL) {
+                result = (*env)->ExceptionCheck(env) == JNI_TRUE
+                             ? PROGRESS_JNI_JAVA_EXCEPTION
+                             : PROGRESS_JNI_ALLOCATION_ERROR;
+                goto cleanup;
+            }
+            (*env)->SetObjectArrayElement(env, signer, 0, fingerprint);
+            (*env)->DeleteLocalRef(env, fingerprint);
+            if ((*env)->ExceptionCheck(env) == JNI_TRUE) {
+                result = PROGRESS_JNI_JAVA_EXCEPTION;
+            }
+        }
+    }
+
+cleanup:
+    OPENSSL_clear_free(password, password_len);
+    OPENSSL_cleanse(&verified, sizeof(verified));
+    progress_path_release(env, &work);
+    progress_path_release(env, &private_path);
+    progress_path_release(env, &output);
+    progress_path_release(env, &input);
+    progress_paths_release(env, keys, acquired);
+    if (trusted_values != NULL) {
+        progress_path_copies_release(trusted_values, trusted_count);
+    }
+    free(trusted_values);
+    return (jint)result;
+}

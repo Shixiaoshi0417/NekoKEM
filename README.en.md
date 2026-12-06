@@ -462,6 +462,12 @@ Encryption writes signed NKEM v5 by default, signing with `keys/private.key.enc`
 ./nekokem decrypt hybrid --trust alice.key --require-trusted encrypted/from-alice.nkem output.txt keys/private.key.enc
 ```
 
+`reencrypt hybrid` moves an encrypted file to another key: it opens the file with `keys/private.key.enc` (or the private key given with `--key`) and encrypts it again for the listed public keys, signed with the same private key and keeping the original file name by default, without leaving a plaintext file. The output may be the input file. `--trust`, `--require-signature` and `--require-trusted` check the original file's signature; `--unsigned` and `--drop-name` apply to the new file:
+
+```sh
+./nekokem reencrypt hybrid encrypted/test.nkem encrypted/test.nkem bob.key
+```
+
 For recipients still on NekoKEM 4.x or earlier, `--unsigned` writes unsigned NKEM v3/v4 (recipients cannot confirm the file came from you); give them the legacy public key from `export-legacy-public-key`. `upgrade-key` upgrades a legacy key pair in place to an identity key, keeping its encryption keys and password:
 
 ```sh

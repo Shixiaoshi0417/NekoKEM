@@ -84,6 +84,7 @@
     <string name="action_clear_selection">Clear Selection</string>
     <string name="action_encrypt">Encrypt</string>
     <string name="action_decrypt">Decrypt</string>
+    <string name="action_reencrypt">Re-encrypt</string>
     <string name="action_generate">Generate</string>
     <string name="action_delete">Delete</string>
     <string name="action_replace">Replace</string>
@@ -147,6 +148,8 @@
     <string name="error_reason_authentication">The password is incorrect or the encrypted private key failed authentication.</string>
     <string name="error_reason_encrypt">The input or public key could not be read, or encryption failed.</string>
     <string name="error_reason_decrypt">The password or private key is incorrect, the NKEM file is invalid, or authentication failed.</string>
+    <string name="error_reason_reencrypt">The password or private key is incorrect, the file is not encrypted for this device, or it could not be encrypted again.</string>
+    <string name="error_reencrypt_own_key_only">Re-encryption uses this device\'s private key. Restore the default private key first.</string>
     <string name="error_reason_public_key">The selected public key is invalid or unsupported.</string>
     <string name="error_reason_key_generation">The keypair could not be generated or stored securely.</string>
     <string name="error_reason_export">The selected key could not be validated or exported.</string>
@@ -173,6 +176,7 @@
     <string name="operation_delete_keypair">Delete keypair</string>
     <string name="operation_encrypt_file">Encrypt file</string>
     <string name="operation_decrypt_file">Decrypt file</string>
+    <string name="operation_reencrypt_file">Re-encrypt file</string>
     <string name="operation_select_temporary_public_key">Select temporary public key</string>
     <string name="operation_select_temporary_private_key">Select temporary private key</string>
 
@@ -241,6 +245,8 @@
     <string name="settings_secure_screen_title">Block screenshots and screen recording</string>
     <string name="sign_password_title">Sign the file</string>
     <string name="sign_password_message">Enter your private key password. The file is signed with your identity key, so the recipient can confirm it came from you.</string>
+    <string name="reencrypt_password_title">Re-encrypt file</string>
+    <string name="reencrypt_password_message">Enter your private key password.</string>
     <string name="completion_format">Format</string>
     <string name="completion_format_value">NKEM v%1$d</string>
     <string name="completion_signature">Signature</string>

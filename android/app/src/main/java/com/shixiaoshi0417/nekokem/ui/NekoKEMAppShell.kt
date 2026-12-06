@@ -169,6 +169,8 @@ data class NekoKEMActions(
     val onRestoreDefaultPrivateKey: () -> Unit,
     val onEncrypt: () -> Unit,
     val onDecrypt: () -> Unit,
+    /** Opens the selected encrypted file and encrypts it again for other keys. */
+    val onReencrypt: () -> Unit = {},
     val onImportContact: () -> Unit,
     val onChooseContact: () -> Unit,
     /** Uses one saved contact; [onSelected] runs once it is chosen, after any unverified-key warning. */
@@ -502,6 +504,14 @@ private fun FileOperationsPage(
                     onClick = actions.onDecrypt,
                 ),
             ),
+        )
+        ExpressiveButton(
+            text = stringResource(R.string.action_reencrypt),
+            onClick = actions.onReencrypt,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            enabled = canRun && state.selectedFileName != null,
+            emphasis = ActionEmphasis.TONAL,
+            size = ActionSize.MEDIUM,
         )
         if (state.signatureSettings.unsignedEncryption) {
             UnsignedWarningText(modifier = Modifier.padding(top = 12.dp))

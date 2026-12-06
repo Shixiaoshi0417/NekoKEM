@@ -285,6 +285,48 @@ NEKOKEM_API int nekokem_decrypt_file_verified_with_progress(
     NekoKEMProgressCallback progress_callback,
     void *progress_user_data);
 
+/* Re-encryption writes v3 or v4 instead of a signed v5 container. */
+#define NEKOKEM_REENCRYPT_UNSIGNED 0x1U
+/* The private key is the installation's own: NKPR v1 and v2 are accepted. */
+#define NEKOKEM_REENCRYPT_LEGACY_PRIVATE_KEY 0x2U
+/* Do not carry the original file name recorded in the input over. */
+#define NEKOKEM_REENCRYPT_DROP_NAME 0x4U
+
+typedef struct {
+    size_t struct_size;               /* sizeof(NekoKEMReencryptOptions) */
+    uint32_t flags;                   /* NEKOKEM_REENCRYPT_* */
+    /* Opens the input and, unless unsigned, signs the output. */
+    const char *private_key_path;
+    const unsigned char *password;    /* borrowed for the call */
+    size_t password_len;
+    /* Checks the input exactly as decryption does; NULL means no flags. */
+    const NekoKEMVerifyPolicy *policy;
+    /* Private directory that briefly holds the decrypted data, such as the
+     * app's cache; NULL uses the output's directory. The file is named
+     * ".nekokem-reencrypt-<hex>" and removed before the call returns. */
+    const char *work_directory;
+} NekoKEMReencryptOptions;
+
+/*
+ * Encrypts an existing container again for a new recipient list without
+ * leaving a decrypted copy: the input is decrypted and verified with the
+ * caller's private key, then encrypted with a new file key exactly as
+ * nekokem_encrypt_file_v5_with_progress() does, keeping the original file
+ * name the input records. Output may name the input, which is then replaced
+ * atomically. Returns NEKOKEM_OPERATION_SUCCESS, _ERROR, _CANCELLED or a
+ * NEKOKEM_ERROR_* code of the decryption.
+ */
+NEKOKEM_API int nekokem_reencrypt_file_with_progress(
+    const char *input_path,
+    const char *output_path,
+    const char *const *public_key_paths,
+    size_t public_key_count,
+    const NekoKEMReencryptOptions *options,
+    NekoKEMVerifyResult *verify_result,
+    NekoKEMEncryptResult *encrypt_result,
+    NekoKEMProgressCallback progress_callback,
+    void *progress_user_data);
+
 /*
  * Managed-key helpers for application front ends. The existence check only
  * accepts a structurally valid NKPR regular file with mode 0600 and never

@@ -77,6 +77,7 @@
     <string name="action_clear_selection">清除選取</string>
     <string name="action_encrypt">加密</string>
     <string name="action_decrypt">解密</string>
+    <string name="action_reencrypt">重新加密</string>
     <string name="action_generate">產生</string>
     <string name="action_delete">刪除</string>
     <string name="action_replace">取代</string>
@@ -131,6 +132,8 @@
     <string name="error_reason_authentication">密碼錯誤，或加密私鑰認證失敗。</string>
     <string name="error_reason_encrypt">無法讀取輸入檔案或公鑰，或加密失敗。</string>
     <string name="error_reason_decrypt">密碼或私鑰錯誤、NKEM 檔案無效，或認證失敗。</string>
+    <string name="error_reason_reencrypt">密碼或私鑰錯誤、檔案不是加密給本機的，或者無法重新加密。</string>
+    <string name="error_reencrypt_own_key_only">重新加密使用本機私鑰，請先恢復預設私鑰。</string>
     <string name="error_reason_public_key">所選公鑰無效或不受支援。</string>
     <string name="error_reason_key_generation">無法產生金鑰對或安全儲存金鑰。</string>
     <string name="error_reason_export">無法驗證或匯出所選金鑰。</string>
@@ -156,6 +159,7 @@
     <string name="operation_delete_keypair">刪除金鑰對</string>
     <string name="operation_encrypt_file">加密檔案</string>
     <string name="operation_decrypt_file">解密檔案</string>
+    <string name="operation_reencrypt_file">重新加密檔案</string>
     <string name="operation_select_temporary_public_key">選取暫存公鑰</string>
     <string name="operation_select_temporary_private_key">選取暫存私鑰</string>
     <string name="default_selected_filename">所選檔案</string>
@@ -226,6 +230,8 @@
     <string name="settings_secure_screen_title">禁止截圖和錄影</string>
     <string name="sign_password_title">簽章檔案</string>
     <string name="sign_password_message">請輸入私密金鑰密碼。檔案將以你的身分金鑰簽章，接收者可確認檔案來自你。</string>
+    <string name="reencrypt_password_title">重新加密檔案</string>
+    <string name="reencrypt_password_message">請輸入私鑰密碼。</string>
     <string name="completion_format">格式</string>
     <string name="completion_format_value">NKEM v%1$d</string>
     <string name="completion_signature">簽章</string>

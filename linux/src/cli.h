@@ -45,6 +45,28 @@ int cli_run_hybrid_decrypt(const char *input_path,
                            const char *output_path,
                            const char *private_key_path,
                            const CliVerifyOptions *verify);
+typedef struct {
+    const char *const *trusted_paths;
+    size_t trusted_count;
+    int require_signature;
+    int require_trusted;
+    int legacy_private_key;
+    int unsigned_output;
+    /* Leave out the original file name the input records. */
+    int drop_name;
+} CliReencryptOptions;
+
+/*
+ * Opens the input with private_key_path (keys/private.key.enc if NULL) and
+ * encrypts it again for the listed keys, signed with the same key unless
+ * unsigned_output. output_path may be input_path.
+ */
+int cli_run_hybrid_reencrypt(const char *input_path,
+                             const char *output_path,
+                             const char *const *public_key_paths,
+                             size_t public_key_count,
+                             const char *private_key_path,
+                             const CliReencryptOptions *reencrypt);
 /*
  * NULL paths mean keys/public.key and keys/private.key.enc. An NKPR v1 or v2
  * key at another path is unlocked only with legacy_key, as for decryption.
