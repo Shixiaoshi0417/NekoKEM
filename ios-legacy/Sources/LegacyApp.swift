@@ -9,25 +9,54 @@ import UIKit
 @main
 final class LegacyApp: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
+    private static var demo: String?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         AppFiles.prepare()
-        let tabs = Tabs()
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        window.rootViewController = tabs
-        window.makeKeyAndVisible()
-        self.window = window
         let arguments = CommandLine.arguments
         if let index = arguments.firstIndex(of: "--demo"), index + 1 < arguments.count {
+            LegacyApp.demo = arguments[index + 1]
             Store.shared.startDemo()
-            let page = arguments[index + 1]
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { tabs.showDemo(page) }
         } else if arguments.contains("--self-test") {
             SelfTest.start()
         } else {
             Store.shared.start()
         }
+        // iOS 13 and newer open the window in the scene delegate: iOS 27 starts no app without scenes.
+        if #available(iOS 13.0, *) { return true }
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        LegacyApp.show(in: window)
+        self.window = window
         return true
+    }
+
+    @available(iOS 13.0, *)
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: "Default", sessionRole: session.role)
+        configuration.delegateClass = SceneDelegate.self
+        return configuration
+    }
+
+    /// The tabs in a new window, and the demo page once they are up.
+    static func show(in window: UIWindow) {
+        let tabs = Tabs()
+        window.rootViewController = tabs
+        window.makeKeyAndVisible()
+        if let page = demo { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { tabs.showDemo(page) } }
+    }
+}
+
+@available(iOS 13.0, *)
+@objc(NekoKEMSceneDelegate)
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        LegacyApp.show(in: window)
+        self.window = window
     }
 }
 

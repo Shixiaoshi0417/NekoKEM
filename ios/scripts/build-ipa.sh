@@ -123,8 +123,17 @@ with open(sys.argv[1], 'w', encoding='utf-8') as stream:
 PY
 
 if [[ $legacy == 1 ]]; then
-    # No scenes: iOS 12 has none, and the app delegate keeps the one window.
-    scene=''
+    # iOS 13 and newer open the window in NekoKEMSceneDelegate; iOS 12 ignores
+    # the manifest and the app delegate opens it.
+    scene='    <key>UIApplicationSceneManifest</key><dict>
+        <key>UIApplicationSupportsMultipleScenes</key><false/>
+        <key>UISceneConfigurations</key><dict>
+            <key>UIWindowSceneSessionRoleApplication</key><array><dict>
+                <key>UISceneConfigurationName</key><string>Default</string>
+                <key>UISceneDelegateClassName</key><string>NekoKEMSceneDelegate</string>
+            </dict></array>
+        </dict>
+    </dict>'
     launch='    <key>UILaunchStoryboardName</key><string>LaunchScreen</string>'
 else
     scene='    <key>UIApplicationSceneManifest</key><dict>

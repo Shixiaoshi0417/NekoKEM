@@ -18,19 +18,32 @@ screens=$(cd "$2" && pwd -P)
 readonly bundle=com.shixiaoshi0417.nekokem.ios
 readonly pages=(files-empty files recipients password files-busy files-done files-decrypted keys keys-generate keys-change-password fingerprint contacts contact-add contact-detail settings)
 
-device=$(xcrun simctl list devices available -j | python3 -c '
+# A 4.7-inch iPhone SE where a runtime still has one (created if needed),
+# else the smallest iPhone, on the oldest iOS the runner has.
+device=$(xcrun simctl list -j | python3 -c '
 import json, re, sys
+data = json.load(sys.stdin)
 def version(runtime):
-    found = re.search(r"iOS-(\d+)-(\d+)", runtime)
+    found = re.search(r"(\d+)[.-](\d+)", runtime.get("version", runtime.get("identifier", "")))
     return (int(found.group(1)), int(found.group(2))) if found else (99, 0)
-devices = sorted(((version(runtime), d) for runtime, items in json.load(sys.stdin)["devices"].items()
-                  if "iOS" in runtime for d in items if d["name"].startswith("iPhone")), key=lambda item: item[0])
+runtimes = sorted((r for r in data["runtimes"] if r.get("isAvailable") and r.get("platform", "iOS") == "iOS"), key=version)
 for wanted in ("iPhone SE (3rd generation)", "iPhone SE (2nd generation)", "iPhone 8"):
-    for runtime, d in devices:
-        if d["name"] == wanted:
-            print(d["udid"], d["name"], "iOS %d.%d" % runtime, sep="\t"); sys.exit()
-runtime, d = devices[0]
-print(d["udid"], d["name"], "iOS %d.%d" % runtime, sep="\t")')
+    for runtime in runtimes:
+        for d in data["devices"].get(runtime["identifier"], []):
+            if d["name"] == wanted and d.get("isAvailable"):
+                print("device", d["udid"], wanted, runtime["name"], sep="\t"); sys.exit()
+        for kind in runtime.get("supportedDeviceTypes", []):
+            if kind["name"] == wanted:
+                print("create", kind["identifier"], wanted, runtime["identifier"], sep="\t"); sys.exit()
+runtime = runtimes[0]
+phones = [d for d in data["devices"].get(runtime["identifier"], []) if d["name"].startswith("iPhone") and d.get("isAvailable")]
+d = phones[0]
+print("device", d["udid"], d["name"], runtime["name"], sep="\t")')
+if [[ $device == create$'\t'* ]]; then
+    IFS=$'\t' read -r _ kind name runtime <<< "$device"
+    device="device"$'\t'$(xcrun simctl create "NekoKEM $name" "$kind" "$runtime")$'\t'"$name"$'\t'"$runtime"
+fi
+device=${device#device$'\t'}
 udid=${device%%$'\t'*}
 printf 'Simulator: %s\n' "${device#*$'\t'}"
 xcrun simctl boot "$udid" 2>/dev/null || true
@@ -38,6 +51,8 @@ xcrun simctl bootstatus "$udid" -b
 xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
     --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install "$udid" "$app"
+# On a failure, what the system logged about the app.
+trap 'xcrun simctl spawn "$udid" log show --last 3m --style compact --predicate "process == \"NekoKEM\" OR eventMessage CONTAINS \"NekoKEM\"" 2>/dev/null | tail -n 80 || true' ERR
 
 wait_for() {
     local log=$1 line=$2
