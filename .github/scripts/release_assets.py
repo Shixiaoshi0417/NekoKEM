@@ -31,6 +31,7 @@ PACKAGES = (
     'NekoKEM-macos-arm64-GUI.zip',
     'NekoKEM-macos-arm64-GUI.dmg',
     'NekoKEM-iOS-arm64-unsigned.ipa',
+    'NekoKEM-iOS-legacy-arm64-unsigned.ipa',
     'NekoKEM-linux-x86_64.tar.gz',
     'NekoKEM-linux-x86_64-GUI.deb',
     'NekoKEM-linux-x86_64-GUI.rpm',
@@ -52,6 +53,7 @@ INTERNAL_SUMS = (
     'NekoKEM-macos-arm64/macos-SHA256SUMS.txt',
     'NekoKEM-macos-arm64-gui/gui-SHA256SUMS.txt',
     'NekoKEM-ios-arm64/ios-SHA256SUMS.txt',
+    'NekoKEM-ios-legacy-arm64/ios-legacy-SHA256SUMS.txt',
     'NekoKEM-windows-x86_64/windows-SHA256SUMS.txt',
     'NekoKEM-windows-gui-x86_64/gui-SHA256SUMS.txt',
 )
@@ -92,7 +94,7 @@ def sums_text(hashes):
 
 
 def collect(artifacts, output):
-    """Copy the 21 packages into a new directory and add SHA256SUMS.txt."""
+    """Copy the 22 packages into a new directory and add SHA256SUMS.txt."""
     output = Path(output)
     output.mkdir(parents=True)
     hashes = {}
@@ -216,6 +218,15 @@ def verify(artifacts, version, source, run, apk_check=check_apk):
     require(sdk_at_least(ios.get('sdk_version'), (27, 1)), 'The iOS app must be built with the iOS 27.1 SDK or newer')
     info = plistlib.loads(zip_member(ipa, 'Payload/NekoKEM.app/Info.plist'))
     require(info.get('CFBundleShortVersionString') == version, f'iOS app is not version {version}')
+    # The UIKit app for iOS 12.2 to 15, unsigned as well.
+    legacy = locate(artifacts, 'NekoKEM-iOS-legacy-arm64-unsigned.ipa')
+    ios_legacy = json.loads(zip_member(legacy, 'Payload/NekoKEM.app/build-metadata.json'))
+    check_metadata(ios_legacy, 'iOS legacy app', source, run, version)
+    require(ios_legacy.get('signed') is False, 'The iOS legacy app must be the unsigned build')
+    require(ios_legacy.get('minimum_ios') == '12.2', 'The iOS legacy app must start at iOS 12.2')
+    info = plistlib.loads(zip_member(legacy, 'Payload/NekoKEM.app/Info.plist'))
+    require(info.get('CFBundleShortVersionString') == version, f'iOS legacy app is not version {version}')
+    require(info.get('MinimumOSVersion') == '12.2', 'The iOS legacy app must start at iOS 12.2')
 
     for name, label in (('NekoKEM-windows-x86_64.zip', 'Windows CLI'),
                         ('NekoKEM-Windows-GUI.zip', 'Windows GUI')):
@@ -252,7 +263,7 @@ def build_records(language, source, ci_run, release_run, hashes):
 
 
 def fill_notes(notes, source, ci_run, release_run, hashes):
-    require(sorted(hashes) == sorted(PACKAGES), 'Release notes must list the 21 packages')
+    require(sorted(hashes) == sorted(PACKAGES), 'Release notes must list the 22 packages')
     require(notes.count(ZH_PLACEHOLDER) == 1 and notes.count(EN_PLACEHOLDER) == 1,
             'Release notes need each build-record placeholder exactly once')
     notes = notes.replace(ZH_PLACEHOLDER, build_records('zh', source, ci_run, release_run, hashes))
