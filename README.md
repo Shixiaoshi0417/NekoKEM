@@ -275,7 +275,7 @@ macOS 文件层保留严格的所有者、权限、符号链接和硬链接检�
 
 ## iOS 无签名 IPA
 
-iOS 应用与 macOS GUI 共用 SwiftUI 界面、Rust bridge 和 C17 Core，以四个标签页呈现文件、密钥、通讯录和设置，支持 iPhone 与 iPad（`arm64`，iOS 16 或更新版本）。发布包 `NekoKEM-iOS-arm64-unsigned.ipa` 未签名，需要用 AltStore、SideStore、TrollStore 等自签工具安装：TrollStore 可长期使用，免费 Apple ID 重签的应用通常每 7 天需要续签。iOS 应用不在后台检查更新，设置页可打开 Release 页面。构建、文件位置与安装说明见 [iOS 说明](ios/README.md)。
+iOS 应用与 macOS GUI 共用 SwiftUI 界面、Rust bridge 和 C17 Core，以四个标签页呈现文件、密钥、通讯录和设置，支持 iPhone 与 iPad（`arm64`，iOS 16 或更新版本）。发布包 `NekoKEM-iOS-arm64-unsigned.ipa` 未签名，需要用 AltStore、SideStore、TrollStore 等自签工具安装：TrollStore 可长期使用，免费 Apple ID 重签的应用通常每 7 天需要续签。iOS 应用不在后台检查更新，设置页可打开 Release 页面。构建、文件位置与安装说明见 [iOS 说明](ios/README.md)。iOS 12.2 到 15 的设备使用旧版 `NekoKEM-iOS-legacy-arm64-unsigned.ipa`：UIKit 界面，提供加解密、密钥、通讯录和设置的核心功能，见 [iOS 旧版说明](ios-legacy/README.md)。
 
 ## Linux GUI
 

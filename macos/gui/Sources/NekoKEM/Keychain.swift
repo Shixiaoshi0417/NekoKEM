@@ -71,6 +71,7 @@ enum PrivateKeyKeychain {
 
     /// Touch ID, Apple Watch or the login password. When none can be checked
     /// the password is not filled in, and the user types it.
+    @available(macOS 10.15, iOS 13.0, *)
     static func authenticate(_ reason: String) async -> Bool {
         let context = LAContext()
         var unavailable: NSError?
