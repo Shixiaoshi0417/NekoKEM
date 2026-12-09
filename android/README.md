@@ -26,7 +26,7 @@ README 图标仅使用专用圆角展示图，Android launcher 继续使用现�
 
 ## 工具链
 
-- Kotlin 2.4.21（AGP 内置 Kotlin）、Jetpack Compose 1.13、Material 3 Expressive（`material3` 1.5.0）
+- Kotlin 2.5.0（AGP 内置 Kotlin）、Jetpack Compose 1.13、Material 3 Expressive（`material3` 1.5.0）
 - MIUIX（`top.yukonga.miuix.kmp` 0.9.4：`miuix-ui`、`miuix-icons`、`miuix-preference`、`miuix-blur`）
 - Android Gradle Plugin 9.5.3、Gradle 9.9.3（Kotlin DSL）、JDK 17 编译目标；运行 JVM 单元测试需要 JDK 21（miuix 以 Java 21 字节码发布）
 - Android SDK Platform 37.1、Build Tools 36.0.0（`compileSdk 37.1`、`minSdk 26`、`targetSdk 36`）

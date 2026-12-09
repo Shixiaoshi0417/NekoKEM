@@ -36,10 +36,27 @@ dependencies {
 }
 
 // Compose 1.13's ui-skiko pulls in skiko-awt-runtime-all, which bundles Skia for
-// all six desktop platforms (about 45 MB). compose.desktop.currentOs already
-// brings the runtime for the platform being packaged, so leave the bundle out.
+// all six desktop platforms (about 45 MB). Leave the bundle out and add only the
+// runtime for the platform being built: from Compose 1.13 compose.desktop.currentOs
+// no longer brings it. The version must match the skiko-awt that ui-skiko uses.
 configurations.configureEach {
     exclude(group = "org.jetbrains.skiko", module = "skiko-awt-runtime-all")
+}
+
+val skikoRuntime = run {
+    val os = System.getProperty("os.name").lowercase()
+    val arch = System.getProperty("os.arch").lowercase()
+    val platform = when {
+        os.startsWith("windows") -> "windows"
+        os.startsWith("mac") -> "macos"
+        else -> "linux"
+    }
+    val cpu = if (arch == "aarch64" || arch == "arm64") "arm64" else "x64"
+    "org.jetbrains.skiko:skiko-awt-runtime-$platform-$cpu:0.156.1"
+}
+
+dependencies {
+    runtimeOnly(skikoRuntime)
 }
 
 tasks.test {
