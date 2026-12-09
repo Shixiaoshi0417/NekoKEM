@@ -36,27 +36,33 @@ dependencies {
 }
 
 // Compose 1.13's ui-skiko pulls in skiko-awt-runtime-all, which bundles Skia for
-// all six desktop platforms (about 45 MB). Leave the bundle out and add only the
-// runtime for the platform being built: from Compose 1.13 compose.desktop.currentOs
-// no longer brings it. The version must match the skiko-awt that ui-skiko uses.
-configurations.configureEach {
-    exclude(group = "org.jetbrains.skiko", module = "skiko-awt-runtime-all")
-}
-
-val skikoRuntime = run {
+// all six desktop platforms (about 45 MB), and compose.desktop.currentOs no longer
+// brings a single-platform runtime. Swap the bundle for the runtime of the
+// platform being built, at the version Compose asks for.
+val skikoTarget = run {
     val os = System.getProperty("os.name").lowercase()
     val arch = System.getProperty("os.arch").lowercase()
-    val platform = when {
+    val osName = when {
         os.startsWith("windows") -> "windows"
         os.startsWith("mac") -> "macos"
-        else -> "linux"
+        os.startsWith("linux") -> "linux"
+        else -> error("Unsupported OS for Skiko: $os")
     }
-    val cpu = if (arch == "aarch64" || arch == "arm64") "arm64" else "x64"
-    "org.jetbrains.skiko:skiko-awt-runtime-$platform-$cpu:0.156.1"
+    val archName = when (arch) {
+        "amd64", "x86_64" -> "x64"
+        "aarch64", "arm64" -> "arm64"
+        else -> error("Unsupported architecture for Skiko: $arch")
+    }
+    "$osName-$archName"
 }
 
-dependencies {
-    runtimeOnly(skikoRuntime)
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.skiko" && requested.name == "skiko-awt-runtime-all") {
+            useTarget("org.jetbrains.skiko:skiko-awt-runtime-$skikoTarget:${requested.version}")
+            because("ship only the Skia runtime for the platform being built")
+        }
+    }
 }
 
 tasks.test {
