@@ -2,9 +2,9 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
     // Same Kotlin compiler as the Android app.
-    kotlin("jvm") version "2.4.21"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
-    id("org.jetbrains.compose") version "1.12.2"
+    kotlin("jvm") version "2.5.0"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+    id("org.jetbrains.compose") version "1.13.0"
 }
 
 // Must match desktop/bridge/Cargo.toml; scripts/check_versions.py checks it.
