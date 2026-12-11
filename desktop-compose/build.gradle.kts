@@ -2,9 +2,9 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
     // Same Kotlin compiler as the Android app.
-    kotlin("jvm") version "2.4.21"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
-    id("org.jetbrains.compose") version "1.12.2"
+    kotlin("jvm") version "2.5.0"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+    id("org.jetbrains.compose") version "1.13.0"
 }
 
 // Must match desktop/bridge/Cargo.toml; scripts/check_versions.py checks it.
@@ -36,10 +36,33 @@ dependencies {
 }
 
 // Compose 1.13's ui-skiko pulls in skiko-awt-runtime-all, which bundles Skia for
-// all six desktop platforms (about 45 MB). compose.desktop.currentOs already
-// brings the runtime for the platform being packaged, so leave the bundle out.
+// all six desktop platforms (about 45 MB), and compose.desktop.currentOs no longer
+// brings a single-platform runtime. Swap the bundle for the runtime of the
+// platform being built, at the version Compose asks for.
+val skikoTarget = run {
+    val os = System.getProperty("os.name").lowercase()
+    val arch = System.getProperty("os.arch").lowercase()
+    val osName = when {
+        os.startsWith("windows") -> "windows"
+        os.startsWith("mac") -> "macos"
+        os.startsWith("linux") -> "linux"
+        else -> error("Unsupported OS for Skiko: $os")
+    }
+    val archName = when (arch) {
+        "amd64", "x86_64" -> "x64"
+        "aarch64", "arm64" -> "arm64"
+        else -> error("Unsupported architecture for Skiko: $arch")
+    }
+    "$osName-$archName"
+}
+
 configurations.configureEach {
-    exclude(group = "org.jetbrains.skiko", module = "skiko-awt-runtime-all")
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.skiko" && requested.name == "skiko-awt-runtime-all") {
+            useTarget("org.jetbrains.skiko:skiko-awt-runtime-$skikoTarget:${requested.version}")
+            because("ship only the Skia runtime for the platform being built")
+        }
+    }
 }
 
 tasks.test {
