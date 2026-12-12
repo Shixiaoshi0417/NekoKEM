@@ -342,7 +342,7 @@ jobs:
       - name: Build emulator app and device tests
         working-directory: android
         run: |
-          bash ./gradlew --no-daemon -PnekokemEmulatorTest=true tasks --all \
+          bash ./gradlew --no-daemon --stacktrace -PnekokemEmulatorTest=true tasks --all \
             > "$RUNNER_TEMP/nekokem-emulator-tasks.txt"
           if grep -Eq '^([[:alnum:]_.-]+:)*(assembleRelease|bundleRelease)([[:space:]]|$)' \
               "$RUNNER_TEMP/nekokem-emulator-tasks.txt"; then
